@@ -238,7 +238,7 @@ pipeline {
             steps {
                 runCmd(
                     'docker compose up -d --build --remove-orphans',
-                    'docker compose up -d --build --remove-orphans || exit /b 1'
+                    'set DOCKERHUB_USER=%DOCKERHUB_USER% && docker-compose up -d --build --remove-orphans || exit /b 1'
                 )
                 script {
                     if (isUnix()) {
@@ -264,7 +264,7 @@ pipeline {
                                     $ui  = Invoke-WebRequest -Uri 'http://localhost:3000' -UseBasicParsing -TimeoutSec 2
                                     if ($api.StatusCode -eq 200 -and $ui.StatusCode -eq 200) {
                                         Write-Host 'Deployment verified: Backend and Frontend are healthy.'
-                                        docker compose ps
+                                        docker-compose ps
                                         exit 0
                                     }
                                 } catch {}
