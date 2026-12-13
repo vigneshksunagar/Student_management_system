@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.db
+.coverage
+backend/coverage.xml
+backend/pytest-results.xml
+frontend/node_modules/
+frontend/dist/
+postman/newman-report.xml
+.DS_Store
+Thumbs.db

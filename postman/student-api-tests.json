@@ -1,0 +1,220 @@
+{
+  "info": {
+    "name": "Student Management System API Tests",
+    "_postman_id": "a7b8c9d0-1234-4567-89ab-cdef01234567",
+    "description": "Automated Postman/Newman API verification suite covering Health, Student CRUD, Attendance, and Dashboard endpoints.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5000"
+    },
+    {
+      "key": "createdStudentId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Health Check",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('API reports healthy', function () {",
+              "    const json = pm.response.json();",
+              "    pm.expect(json.status).to.eql('healthy');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/health"
+      }
+    },
+    {
+      "name": "2. GET All Students",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Returns students array', function () {",
+              "    const json = pm.response.json();",
+              "    pm.expect(json.students).to.be.an('array');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/students"
+      }
+    },
+    {
+      "name": "3. POST Add Student (Ajay)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201 Created', function () {",
+              "    pm.response.to.have.status(201);",
+              "});",
+              "pm.test('Student created with correct details', function () {",
+              "    const json = pm.response.json();",
+              "    pm.expect(json.name).to.eql('Ajay');",
+              "    pm.expect(json.department).to.eql('CSE');",
+              "    pm.collectionVariables.set('createdStudentId', json.id);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"usn\": \"1MS21CS999\",\n  \"name\": \"Ajay\",\n  \"department\": \"CSE\",\n  \"email\": \"ajay.newman@college.edu\"\n}"
+        },
+        "url": "{{baseUrl}}/api/students"
+      }
+    },
+    {
+      "name": "4. PUT Update Student Department",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Department updated to AI&ML', function () {",
+              "    const json = pm.response.json();",
+              "    pm.expect(json.department).to.eql('AI&ML');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"department\": \"AI&ML\"\n}"
+        },
+        "url": "{{baseUrl}}/api/students/{{createdStudentId}}"
+      }
+    },
+    {
+      "name": "5. POST Mark Attendance",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Attendance percentage calculated', function () {",
+              "    const json = pm.response.json();",
+              "    pm.expect(json.student.attendance_percentage).to.eql(100);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"student_id\": {{createdStudentId}},\n  \"date\": \"2026-12-13\",\n  \"status\": \"Present\"\n}"
+        },
+        "url": "{{baseUrl}}/api/attendance"
+      }
+    },
+    {
+      "name": "6. GET Dashboard Summary",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Dashboard includes total_students', function () {",
+              "    const json = pm.response.json();",
+              "    pm.expect(json.total_students).to.be.above(0);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/dashboard?date=2026-12-13"
+      }
+    },
+    {
+      "name": "7. DELETE Test Student",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": "{{baseUrl}}/api/students/{{createdStudentId}}"
+      }
+    }
+  ]
+}
