@@ -1,17 +1,15 @@
-def WIN_EXTRA_PATH = 'C:\\Users\\HP\\AppData\\Local\\Programs\\Python\\Python313;C:\\Users\\HP\\AppData\\Local\\Programs\\Python\\Python313\\Scripts;C:\\Users\\HP\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin'
-
 def runCmd(String unixCmd, String winCmd) {
     if (isUnix()) {
         sh unixCmd
     } else {
-        withEnv(["PATH+EXTRA=${WIN_EXTRA_PATH}"]) {
+        withEnv(["PATH+EXTRA=${env.WIN_EXTRA_PATH}"]) {
             bat winCmd
         }
     }
 }
 
 def runPs(String psCmd) {
-    withEnv(["PATH+EXTRA=${WIN_EXTRA_PATH}"]) {
+    withEnv(["PATH+EXTRA=${env.WIN_EXTRA_PATH}"]) {
         powershell psCmd
     }
 }
@@ -31,6 +29,7 @@ pipeline {
         IMAGE_TAG            = "${env.BUILD_NUMBER}"
         TEST_API_PORT        = "5055"
         COMPOSE_PROJECT_NAME = "stu_mgt_devop"
+        WIN_EXTRA_PATH       = "C:\\Users\\HP\\AppData\\Local\\Programs\\Python\\Python313;C:\\Users\\HP\\AppData\\Local\\Programs\\Python\\Python313\\Scripts;C:\\Users\\HP\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin"
     }
 
     stages {
