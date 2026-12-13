@@ -16,10 +16,12 @@ pipeline {
     }
 
     environment {
-        BACKEND_IMAGE  = "${params.DOCKERHUB_USER}/student-mgmt-backend"
-        FRONTEND_IMAGE = "${params.DOCKERHUB_USER}/student-mgmt-frontend"
-        IMAGE_TAG      = "${env.BUILD_NUMBER}"
-        TEST_API_PORT  = "5055"
+        BACKEND_IMAGE        = "${params.DOCKERHUB_USER}/student-mgmt-backend"
+        FRONTEND_IMAGE       = "${params.DOCKERHUB_USER}/student-mgmt-frontend"
+        IMAGE_TAG            = "${env.BUILD_NUMBER}"
+        TEST_API_PORT        = "5055"
+        COMPOSE_PROJECT_NAME = "stu_mgt_devop"
+        PATH+EXTRA           = "C:\\Users\\HP\\AppData\\Local\\Programs\\Python\\Python313;C:\\Users\\HP\\AppData\\Local\\Programs\\Python\\Python313\\Scripts;C:\\Users\\HP\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin"
     }
 
     stages {
@@ -43,11 +45,11 @@ pipeline {
                                 DB_BACKEND=sqlite pytest -v --cov=. --cov-report=xml:coverage.xml --junitxml=pytest-results.xml
                                 ''',
                                 '''
-                                if not exist .venv python -m venv .venv
-                                call .venv\\Scripts\\activate.bat
-                                pip install -r requirements.txt
+                                if not exist .venv python -m venv .venv || exit /b 1
+                                call .venv\\Scripts\\activate.bat || exit /b 1
+                                pip install -r requirements.txt || exit /b 1
                                 set DB_BACKEND=sqlite
-                                pytest -v --cov=. --cov-report=xml:coverage.xml --junitxml=pytest-results.xml
+                                pytest -v --cov=. --cov-report=xml:coverage.xml --junitxml=pytest-results.xml || exit /b 1
                                 '''
                             )
                         }
@@ -68,8 +70,8 @@ pipeline {
                                 npm run build
                                 ''',
                                 '''
-                                call npm install
-                                call npm run build
+                                call npm install || exit /b 1
+                                call npm run build || exit /b 1
                                 '''
                             )
                         }
@@ -202,8 +204,8 @@ pipeline {
                             docker build -t "${FRONTEND_IMAGE}:${IMAGE_TAG}" -t "${FRONTEND_IMAGE}:latest" ./frontend
                             ''',
                             '''
-                            docker build -t "%BACKEND_IMAGE%:%IMAGE_TAG%" -t "%BACKEND_IMAGE%:latest" ./backend
-                            docker build -t "%FRONTEND_IMAGE%:%IMAGE_TAG%" -t "%FRONTEND_IMAGE%:latest" ./frontend
+                            docker build -t "%BACKEND_IMAGE%:%IMAGE_TAG%" -t "%BACKEND_IMAGE%:latest" ./backend || exit /b 1
+                            docker build -t "%FRONTEND_IMAGE%:%IMAGE_TAG%" -t "%FRONTEND_IMAGE%:latest" ./frontend || exit /b 1
                             '''
                         )
                     }
@@ -229,11 +231,11 @@ pipeline {
                                 docker logout
                                 ''',
                                 '''
-                                echo %DOCKER_PASS%| docker login -u %DOCKER_USER% --password-stdin
-                                docker push "%BACKEND_IMAGE%:%IMAGE_TAG%"
-                                docker push "%BACKEND_IMAGE%:latest"
-                                docker push "%FRONTEND_IMAGE%:%IMAGE_TAG%"
-                                docker push "%FRONTEND_IMAGE%:latest"
+                                echo %DOCKER_PASS%| docker login -u %DOCKER_USER% --password-stdin || exit /b 1
+                                docker push "%BACKEND_IMAGE%:%IMAGE_TAG%" || exit /b 1
+                                docker push "%BACKEND_IMAGE%:latest" || exit /b 1
+                                docker push "%FRONTEND_IMAGE%:%IMAGE_TAG%" || exit /b 1
+                                docker push "%FRONTEND_IMAGE%:latest" || exit /b 1
                                 docker logout
                                 '''
                             )
@@ -243,13 +245,10 @@ pipeline {
 
                 stage('2.3 Deploy with Docker Compose') {
                     steps {
-                        script {
-                            if (isUnix()) {
-                                sh 'docker compose up -d --build --remove-orphans'
-                            } else {
-                                bat 'docker compose up -d --build --remove-orphans'
-                            }
-                        }
+                        runCmd(
+                            'docker compose up -d --build --remove-orphans',
+                            'docker compose up -d --build --remove-orphans || exit /b 1'
+                        )
                     }
                 }
 

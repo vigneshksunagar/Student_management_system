@@ -1,3 +1,5 @@
+name: stu_mgt_devop
+
 services:
   mysql:
     image: mysql:8.0
