@@ -50,14 +50,14 @@ pipeline {
                                 . .venv/bin/activate
                                 pip install --upgrade pip
                                 pip install -r requirements.txt
-                                DB_BACKEND=sqlite pytest -v --cov=. --cov-report=xml:coverage.xml --junitxml=pytest-results.xml
+                                DB_BACKEND=sqlite pytest -p no:cacheprovider -v --cov=. --cov-report=xml:coverage.xml --junitxml=pytest-results.xml
                                 ''',
                                 '''
                                 if not exist .venv python -m venv .venv || exit /b 1
                                 call .venv\\Scripts\\activate.bat || exit /b 1
                                 pip install -r requirements.txt || exit /b 1
                                 set DB_BACKEND=sqlite
-                                pytest -v --cov=. --cov-report=xml:coverage.xml --junitxml=pytest-results.xml || exit /b 1
+                                pytest -p no:cacheprovider -v --cov=. --cov-report=xml:coverage.xml --junitxml=pytest-results.xml || exit /b 1
                                 '''
                             )
                         }
@@ -107,12 +107,15 @@ pipeline {
                                 } else {
                                     runPs '''
                                         $ErrorActionPreference = 'Stop'
+                                        if (Test-Path 'backend\\.pytest_cache') {
+                                            Remove-Item 'backend\\.pytest_cache' -Recurse -Force -ErrorAction SilentlyContinue
+                                        }
                                         if (Test-Path 'backend\\coverage.xml') {
                                             $cov = Get-Content 'backend\\coverage.xml' -Raw
                                             $cov = $cov -replace '<source>.*?</source>', '<source>/usr/src/backend</source>'
                                             Set-Content 'backend\\coverage.xml' $cov -NoNewline
                                         }
-                                        docker run --rm --add-host=host.docker.internal:host-gateway `
+                                        docker run --rm --user 0 --add-host=host.docker.internal:host-gateway `
                                             -v "${PWD}:/usr/src" -w /usr/src `
                                             sonarsource/sonar-scanner-cli `
                                             "-Dsonar.host.url=http://host.docker.internal:9000" `
