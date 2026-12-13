@@ -17,6 +17,10 @@ def runPs(String psCmd) {
 pipeline {
     agent any
 
+    options {
+        disableConcurrentBuilds()
+    }
+
     parameters {
         string(name: 'DOCKERHUB_USER', defaultValue: 'vksss', description: 'Docker Hub username for publishing images')
         booleanParam(name: 'RUN_SONARQUBE', defaultValue: true, description: 'Run SonarQube static code analysis and Quality Gate check')
@@ -237,10 +241,10 @@ pipeline {
         stage('CD: Deploy & Verify') {
             steps {
                 runCmd(
-                    'docker compose up -d --build --remove-orphans',
+                    'docker compose up -d --build',
                     '''
                     set "DOCKERHUB_USER=%DOCKERHUB_USER%"
-                    docker-compose up -d --build --remove-orphans || exit /b 1
+                    docker-compose up -d --build || exit /b 1
                     '''
                 )
                 script {

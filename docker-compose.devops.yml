@@ -1,5 +1,7 @@
 # Optional helper stack to run Jenkins + SonarQube locally for lab demonstrations.
 # Usage: docker compose -f docker-compose.devops.yml up -d
+name: stu_mgt_devops_tools
+
 services:
   jenkins:
     image: jenkins/jenkins:lts-jdk17
@@ -27,5 +29,8 @@ services:
 volumes:
   jenkins_home:
   sonarqube_data:
+    name: stu_mgt_devop_sonarqube_data
   sonarqube_extensions:
+    name: stu_mgt_devop_sonarqube_extensions
   sonarqube_logs:
+    name: stu_mgt_devop_sonarqube_logs
