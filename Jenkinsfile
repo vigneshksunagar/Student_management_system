@@ -238,7 +238,10 @@ pipeline {
             steps {
                 runCmd(
                     'docker compose up -d --build --remove-orphans',
-                    'set DOCKERHUB_USER=%DOCKERHUB_USER% && docker-compose up -d --build --remove-orphans || exit /b 1'
+                    '''
+                    set "DOCKERHUB_USER=%DOCKERHUB_USER%"
+                    docker-compose up -d --build --remove-orphans || exit /b 1
+                    '''
                 )
                 script {
                     if (isUnix()) {
