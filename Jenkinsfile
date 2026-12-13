@@ -10,9 +10,9 @@ pipeline {
     agent any
 
     parameters {
-        string(name: 'DOCKERHUB_USER', defaultValue: 'yourdockerhubuser', description: 'Docker Hub username for publishing images')
+        string(name: 'DOCKERHUB_USER', defaultValue: 'vksss', description: 'Docker Hub username for publishing images')
         booleanParam(name: 'RUN_SONARQUBE', defaultValue: true, description: 'Run SonarQube static code analysis and Quality Gate check')
-        booleanParam(name: 'PUSH_TO_DOCKERHUB', defaultValue: false, description: 'Push built images to Docker Hub (requires dockerhub-credentials)')
+        booleanParam(name: 'PUSH_TO_DOCKERHUB', defaultValue: true, description: 'Push built images to Docker Hub (requires dockerhub-credentials)')
     }
 
     environment {
