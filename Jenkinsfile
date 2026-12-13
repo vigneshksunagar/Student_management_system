@@ -1,8 +1,18 @@
+def WIN_EXTRA_PATH = 'C:\\Users\\HP\\AppData\\Local\\Programs\\Python\\Python313;C:\\Users\\HP\\AppData\\Local\\Programs\\Python\\Python313\\Scripts;C:\\Users\\HP\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin'
+
 def runCmd(String unixCmd, String winCmd) {
     if (isUnix()) {
         sh unixCmd
     } else {
-        bat winCmd
+        withEnv(["PATH+EXTRA=${WIN_EXTRA_PATH}"]) {
+            bat winCmd
+        }
+    }
+}
+
+def runPs(String psCmd) {
+    withEnv(["PATH+EXTRA=${WIN_EXTRA_PATH}"]) {
+        powershell psCmd
     }
 }
 
@@ -21,7 +31,6 @@ pipeline {
         IMAGE_TAG            = "${env.BUILD_NUMBER}"
         TEST_API_PORT        = "5055"
         COMPOSE_PROJECT_NAME = "stu_mgt_devop"
-        PATH+EXTRA           = "C:\\Users\\HP\\AppData\\Local\\Programs\\Python\\Python313;C:\\Users\\HP\\AppData\\Local\\Programs\\Python\\Python313\\Scripts;C:\\Users\\HP\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin"
     }
 
     stages {
@@ -97,7 +106,7 @@ pipeline {
                                             -Dsonar.login="${SONAR_TOKEN}"
                                     '''
                                 } else {
-                                    powershell '''
+                                    runPs '''
                                         $ErrorActionPreference = 'Stop'
                                         if (Test-Path 'backend\\coverage.xml') {
                                             $cov = Get-Content 'backend\\coverage.xml' -Raw
@@ -154,7 +163,7 @@ pipeline {
                                         --reporter-junit-export postman/newman-report.xml
                                 '''
                             } else {
-                                powershell '''
+                                runPs '''
                                     $ErrorActionPreference = 'Stop'
                                     $env:DB_BACKEND = 'sqlite'
                                     $env:SQLITE_PATH = "backend/newman_ci_${env:BUILD_NUMBER}.db"
@@ -270,7 +279,7 @@ pipeline {
                                     exit 1
                                 '''
                             } else {
-                                powershell '''
+                                runPs '''
                                     $ErrorActionPreference = 'Stop'
                                     for ($i = 0; $i -lt 30; $i++) {
                                         try {
