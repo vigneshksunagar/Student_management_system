@@ -152,3 +152,30 @@ def test_dashboard_summary(client):
     assert dash["absent_today"] == 1
     assert dash["unmarked_today"] == 1
     assert dash["overall_attendance_percentage"] == 50.0
+
+
+def test_not_found_and_attendance_validation(client):
+    assert client.put("/api/students/9999", json={"department": "CSE"}).status_code == 404
+    assert client.delete("/api/students/9999").status_code == 404
+    assert (
+        client.post(
+            "/api/attendance",
+            json={"student_id": 9999, "date": "2026-12-13", "status": "Present"},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            "/api/attendance",
+            json={"student_id": 101, "date": "bad-date", "status": "Present"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/attendance",
+            json={"student_id": 101, "date": "2026-12-13", "status": "Late"},
+        ).status_code
+        == 400
+    )
+

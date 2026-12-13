@@ -381,7 +381,14 @@ def dashboard_summary() -> tuple[Any, int]:
 def create_app() -> Flask:
     """Application factory for the Student Management API."""
     flask_app = Flask(__name__)
-    CORS(flask_app)
+    allowed_origins = [
+        origin.strip()
+        for origin in os.environ.get(
+            "CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
+        ).split(",")
+        if origin.strip()
+    ]
+    CORS(flask_app, resources={r"/api/*": {"origins": allowed_origins}})
     flask_app.register_blueprint(api_bp)
     return flask_app
 

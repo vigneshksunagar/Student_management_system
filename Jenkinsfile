@@ -85,6 +85,9 @@ pipeline {
                             script {
                                 if (isUnix()) {
                                     sh '''
+                                        if [ -f backend/coverage.xml ]; then
+                                            sed -i 's#<source>.*</source>#<source>/usr/src/backend</source>#' backend/coverage.xml
+                                        fi
                                         docker run --rm --add-host=host.docker.internal:host-gateway \
                                             -v "$(pwd):/usr/src" -w /usr/src \
                                             sonarsource/sonar-scanner-cli \
@@ -94,6 +97,11 @@ pipeline {
                                 } else {
                                     powershell '''
                                         $ErrorActionPreference = 'Stop'
+                                        if (Test-Path 'backend\\coverage.xml') {
+                                            $cov = Get-Content 'backend\\coverage.xml' -Raw
+                                            $cov = $cov -replace '<source>.*?</source>', '<source>/usr/src/backend</source>'
+                                            Set-Content 'backend\\coverage.xml' $cov -NoNewline
+                                        }
                                         docker run --rm --add-host=host.docker.internal:host-gateway `
                                             -v "${PWD}:/usr/src" -w /usr/src `
                                             sonarsource/sonar-scanner-cli `
