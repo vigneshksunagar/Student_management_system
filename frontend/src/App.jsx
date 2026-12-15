@@ -164,7 +164,7 @@ export default function App() {
         <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              Change Advisory Board &amp; Release Governance System
+              Change Advisory Board &amp; Release Governance System : version-2
             </h1>
             <p className="text-sm text-slate-500">
               React + Tailwind CSS &middot; Flask REST API &middot; MongoDB &middot; Jenkins &amp; Docker CI/CD
@@ -205,11 +205,10 @@ export default function App() {
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         {banner && (
           <div
-            className={`flex items-center justify-between rounded-lg border px-4 py-3 text-sm font-medium ${
-              banner.type === "error"
+            className={`flex items-center justify-between rounded-lg border px-4 py-3 text-sm font-medium ${banner.type === "error"
                 ? "border-rose-200 bg-rose-50 text-rose-800"
                 : "border-emerald-200 bg-emerald-50 text-emerald-800"
-            }`}
+              }`}
           >
             <span>{banner.text}</span>
             <button
