@@ -101,7 +101,7 @@ export default function App() {
               Change Advisory Board &amp; Release Governance System
             </h1>
             <p className="text-sm text-slate-500">
-              React + Tailwind CSS &middot; Flask REST API &middot; MySQL &middot; Jenkins &amp; Docker CI/CD
+              React + Tailwind CSS &middot; Flask REST API &middot; MongoDB &middot; Jenkins &amp; Docker CI/CD
             </p>
           </div>
           <span className="inline-flex w-fit items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">

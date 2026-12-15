@@ -11,14 +11,15 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import create_app
+from database import reset_mock_db
 
 
 @pytest.fixture()
-def client(tmp_path: Path):
-    """Create a Flask test client backed by an isolated temporary SQLite database."""
-    db_file = tmp_path / "test_cab.db"
-    os.environ["DB_BACKEND"] = "sqlite"
-    os.environ["SQLITE_PATH"] = str(db_file)
+def client():
+    """Create a Flask test client backed by an isolated in-memory mongomock DB."""
+    os.environ["DB_BACKEND"] = "mongomock"
+    os.environ["MONGO_DB"] = "cab_governance_test"
+    reset_mock_db()
     app = create_app()
     app.config["TESTING"] = True
     with app.test_client() as test_client:

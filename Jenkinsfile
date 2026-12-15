@@ -47,13 +47,13 @@ pipeline {
                         . .venv/bin/activate
                         pip install --upgrade pip
                         pip install -r requirements.txt
-                        DB_BACKEND=sqlite pytest -p no:cacheprovider -v --cov=. --cov-report=xml:coverage.xml --junitxml=pytest-results.xml
+                        DB_BACKEND=mongomock pytest -p no:cacheprovider -v --cov=. --cov-report=xml:coverage.xml --junitxml=pytest-results.xml
                         ''',
                         '''
                         if not exist .venv python -m venv .venv || exit /b 1
                         call .venv\\Scripts\\activate.bat || exit /b 1
                         pip install -r requirements.txt || exit /b 1
-                        set DB_BACKEND=sqlite
+                        set DB_BACKEND=mongomock
                         pytest -p no:cacheprovider -v --cov=. --cov-report=xml:coverage.xml --junitxml=pytest-results.xml || exit /b 1
                         '''
                     )
@@ -136,13 +136,13 @@ pipeline {
                         sh '''
                             set -e
                             . backend/.venv/bin/activate
-                            export DB_BACKEND=sqlite
-                            export SQLITE_PATH="/tmp/newman_test_${BUILD_NUMBER}.db"
+                            export DB_BACKEND=mongomock
+                            export MONGO_DB="cab_newman_${BUILD_NUMBER}"
                             export PORT="${TEST_API_PORT}"
 
                             python3 backend/app.py > /tmp/flask_ci_${BUILD_NUMBER}.log 2>&1 &
                             SERVER_PID=$!
-                            trap "kill ${SERVER_PID} 2>/dev/null || true; rm -f /tmp/newman_test_${BUILD_NUMBER}.db" EXIT
+                            trap "kill ${SERVER_PID} 2>/dev/null || true" EXIT
 
                             for i in $(seq 1 20); do
                                 if curl -sf "http://127.0.0.1:${TEST_API_PORT}/api/health" >/dev/null; then
@@ -159,8 +159,8 @@ pipeline {
                     } else {
                         runPs '''
                             $ErrorActionPreference = 'Stop'
-                            $env:DB_BACKEND = 'sqlite'
-                            $env:SQLITE_PATH = "backend/newman_ci_${env:BUILD_NUMBER}.db"
+                            $env:DB_BACKEND = 'mongomock'
+                            $env:MONGO_DB = "cab_newman_${env:BUILD_NUMBER}"
                             $env:PORT = $env:TEST_API_PORT
 
                             $proc = Start-Process -FilePath 'backend\\.venv\\Scripts\\python.exe' -ArgumentList 'backend\\app.py' -PassThru -NoNewWindow
@@ -182,7 +182,6 @@ pipeline {
                                 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
                             } finally {
                                 Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-                                Remove-Item $env:SQLITE_PATH -Force -ErrorAction SilentlyContinue
                             }
                         '''
                     }

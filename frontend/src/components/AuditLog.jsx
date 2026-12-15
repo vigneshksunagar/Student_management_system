@@ -16,7 +16,7 @@ export default function AuditLog({ records, changes, filterChangeId, onFilterCha
             CAB Governance &amp; Release Audit Log
           </h2>
           <p className="text-sm text-slate-500">
-            Immutable approval and release history persisted in MySQL.
+            Immutable approval and release history persisted in MongoDB.
           </p>
         </div>
 

@@ -1,23 +1,16 @@
-"""Flask REST API for the Change Advisory Board & Release Governance System."""
+"""Flask REST API for the Change Advisory Board & Release Governance System (MongoDB)."""
 
 from __future__ import annotations
 
 import os
-import sqlite3
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any
 
-import pymysql
 from flask import Blueprint, Flask, jsonify, request
 from flask_cors import CORS
+from pymongo.errors import DuplicateKeyError
 
-from database import (
-    execute_fetchall,
-    execute_fetchone,
-    execute_write,
-    get_db_backend,
-    get_db_connection,
-)
+from database import get_db, get_db_backend, get_next_sequence
 
 VALID_ENVIRONMENTS = {"Production", "Staging", "DR", "Development"}
 RISK_BASE_SCORES = {"Low": 20, "Medium": 50, "High": 80, "Emergency": 95}
@@ -27,12 +20,14 @@ CR_NOT_FOUND = "Change request {} not found."
 api_bp = Blueprint("api", __name__, url_prefix="/api")
 
 
-def _serialize_row(row: dict[str, Any]) -> dict[str, Any]:
-    """Convert date/datetime objects to ISO strings for JSON responses."""
-    return {
-        key: value.isoformat() if isinstance(value, (date, datetime)) else value
-        for key, value in row.items()
-    }
+def _serialize_doc(doc: dict[str, Any]) -> dict[str, Any]:
+    """Strip internal MongoDB _id and convert date/datetime objects to ISO strings."""
+    result: dict[str, Any] = {}
+    for key, value in doc.items():
+        if key == "_id":
+            continue
+        result[key] = value.isoformat() if isinstance(value, (date, datetime)) else value
+    return result
 
 
 def _compute_risk_score(risk_level: str, environment: str) -> int:
@@ -74,45 +69,16 @@ def _validate_change_payload(data: dict[str, Any], partial: bool = False) -> str
     return None
 
 
-def _enrich_change(row: dict[str, Any]) -> dict[str, Any]:
-    """Attach computed risk score and normalized counts to a change request row."""
-    item = _serialize_row(row)
-    item["review_count"] = int(item.get("review_count") or 0)
-    item["approval_count"] = int(item.get("approval_count") or 0)
+def _enrich_change(db: Any, doc: dict[str, Any]) -> dict[str, Any]:
+    """Attach review statistics and computed risk score to a change request document."""
+    item = _serialize_doc(doc)
+    change_id = item["id"]
+    item["review_count"] = db.cab_reviews.count_documents({"change_id": change_id})
+    item["approval_count"] = db.cab_reviews.count_documents(
+        {"change_id": change_id, "decision": "Approved"}
+    )
     item["risk_score"] = _compute_risk_score(item["risk_level"], item["environment"])
     return item
-
-
-def _fetch_change_with_stats(conn: Any, change_id: int) -> dict[str, Any] | None:
-    """Fetch a single change request with review statistics."""
-    row = execute_fetchone(
-        conn,
-        """
-        SELECT
-            c.id,
-            c.cr_number,
-            c.title,
-            c.service_name,
-            c.owner,
-            c.environment,
-            c.risk_level,
-            c.release_window,
-            c.rollback_plan,
-            c.status,
-            c.created_at,
-            COUNT(r.id) AS review_count,
-            COALESCE(SUM(CASE WHEN r.decision = 'Approved' THEN 1 ELSE 0 END), 0) AS approval_count
-        FROM change_requests c
-        LEFT JOIN cab_reviews r ON r.change_id = c.id
-        WHERE c.id = %s
-        GROUP BY
-            c.id, c.cr_number, c.title, c.service_name, c.owner,
-            c.environment, c.risk_level, c.release_window, c.rollback_plan,
-            c.status, c.created_at
-        """,
-        (change_id,),
-    )
-    return _enrich_change(row) if row else None
 
 
 @api_bp.get("/health")
@@ -131,70 +97,30 @@ def health_check() -> tuple[Any, int]:
 
 @api_bp.get("/changes")
 def list_changes() -> tuple[Any, int]:
+    query: dict[str, Any] = {}
     status_filter = request.args.get("status")
     risk_filter = request.args.get("risk_level")
-
-    clauses = []
-    params: list[Any] = []
     if status_filter:
-        clauses.append("c.status = %s")
-        params.append(status_filter)
+        query["status"] = status_filter
     if risk_filter:
-        clauses.append("c.risk_level = %s")
-        params.append(risk_filter)
+        query["risk_level"] = risk_filter
 
-    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-
-    with get_db_connection() as conn:
-        rows = execute_fetchall(
-            conn,
-            f"""
-            SELECT
-                c.id,
-                c.cr_number,
-                c.title,
-                c.service_name,
-                c.owner,
-                c.environment,
-                c.risk_level,
-                c.release_window,
-                c.rollback_plan,
-                c.status,
-                c.created_at,
-                COUNT(r.id) AS review_count,
-                COALESCE(SUM(CASE WHEN r.decision = 'Approved' THEN 1 ELSE 0 END), 0) AS approval_count
-            FROM change_requests c
-            LEFT JOIN cab_reviews r ON r.change_id = c.id
-            {where_sql}
-            GROUP BY
-                c.id, c.cr_number, c.title, c.service_name, c.owner,
-                c.environment, c.risk_level, c.release_window, c.rollback_plan,
-                c.status, c.created_at
-            ORDER BY c.id ASC
-            """,
-            tuple(params),
-        )
-    changes = [_enrich_change(row) for row in rows]
+    db = get_db()
+    docs = list(db.change_requests.find(query).sort("id", 1))
+    changes = [_enrich_change(db, doc) for doc in docs]
     return jsonify({"changes": changes, "count": len(changes)}), 200
 
 
 @api_bp.get("/changes/<int:change_id>")
 def get_change(change_id: int) -> tuple[Any, int]:
-    with get_db_connection() as conn:
-        change = _fetch_change_with_stats(conn, change_id)
-        if not change:
-            return jsonify({"error": CR_NOT_FOUND.format(change_id)}), 404
-        reviews = execute_fetchall(
-            conn,
-            """
-            SELECT id, change_id, reviewer, decision, comments, reviewed_at
-            FROM cab_reviews
-            WHERE change_id = %s
-            ORDER BY id DESC
-            """,
-            (change_id,),
-        )
-    change["reviews"] = [_serialize_row(r) for r in reviews]
+    db = get_db()
+    doc = db.change_requests.find_one({"id": change_id})
+    if not doc:
+        return jsonify({"error": CR_NOT_FOUND.format(change_id)}), 404
+
+    change = _enrich_change(db, doc)
+    reviews = list(db.cab_reviews.find({"change_id": change_id}).sort("id", -1))
+    change["reviews"] = [_serialize_doc(r) for r in reviews]
     return jsonify(change), 200
 
 
@@ -205,66 +131,30 @@ def create_change() -> tuple[Any, int]:
     if error:
         return jsonify({"error": error}), 400
 
-    cr_number = str(data["cr_number"]).strip().upper()
-    title = str(data["title"]).strip()
-    service_name = str(data["service_name"]).strip()
-    owner = str(data["owner"]).strip()
-    environment = str(data["environment"]).strip()
-    risk_level = str(data["risk_level"]).strip()
-    release_window = str(data["release_window"]).strip()
-    rollback_plan = str(data["rollback_plan"]).strip()
-    status = "Pending CAB"
+    db = get_db()
     explicit_id = data.get("id")
+    change_id = int(explicit_id) if explicit_id is not None else get_next_sequence(db, "change_requests", 104)
+
+    doc = {
+        "id": change_id,
+        "cr_number": str(data["cr_number"]).strip().upper(),
+        "title": str(data["title"]).strip(),
+        "service_name": str(data["service_name"]).strip(),
+        "owner": str(data["owner"]).strip(),
+        "environment": str(data["environment"]).strip(),
+        "risk_level": str(data["risk_level"]).strip(),
+        "release_window": str(data["release_window"]).strip(),
+        "rollback_plan": str(data["rollback_plan"]).strip(),
+        "status": "Pending CAB",
+        "created_at": datetime.now(timezone.utc),
+    }
 
     try:
-        with get_db_connection() as conn:
-            if explicit_id is not None:
-                change_id = int(explicit_id)
-                execute_write(
-                    conn,
-                    """
-                    INSERT INTO change_requests
-                        (id, cr_number, title, service_name, owner, environment, risk_level, release_window, rollback_plan, status)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    """,
-                    (
-                        change_id,
-                        cr_number,
-                        title,
-                        service_name,
-                        owner,
-                        environment,
-                        risk_level,
-                        release_window,
-                        rollback_plan,
-                        status,
-                    ),
-                )
-            else:
-                change_id = execute_write(
-                    conn,
-                    """
-                    INSERT INTO change_requests
-                        (cr_number, title, service_name, owner, environment, risk_level, release_window, rollback_plan, status)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    """,
-                    (
-                        cr_number,
-                        title,
-                        service_name,
-                        owner,
-                        environment,
-                        risk_level,
-                        release_window,
-                        rollback_plan,
-                        status,
-                    ),
-                )
-            created = _fetch_change_with_stats(conn, change_id)
-    except (pymysql.IntegrityError, sqlite3.IntegrityError):
+        db.change_requests.insert_one(doc)
+    except DuplicateKeyError:
         return jsonify({"error": "A change request with that ID or CR number already exists."}), 409
 
-    return jsonify(created), 201
+    return jsonify(_enrich_change(db, doc)), 201
 
 
 @api_bp.put("/changes/<int:change_id>")
@@ -277,73 +167,39 @@ def update_change(change_id: int) -> tuple[Any, int]:
     if error:
         return jsonify({"error": error}), 400
 
-    with get_db_connection() as conn:
-        existing = execute_fetchone(
-            conn,
-            """
-            SELECT id, cr_number, title, service_name, owner, environment,
-                   risk_level, release_window, rollback_plan, status
-            FROM change_requests
-            WHERE id = %s
-            """,
-            (change_id,),
-        )
-        if not existing:
-            return jsonify({"error": CR_NOT_FOUND.format(change_id)}), 404
+    db = get_db()
+    existing = db.change_requests.find_one({"id": change_id})
+    if not existing:
+        return jsonify({"error": CR_NOT_FOUND.format(change_id)}), 404
 
-        cr_number = str(data.get("cr_number", existing["cr_number"])).strip().upper()
-        title = str(data.get("title", existing["title"])).strip()
-        service_name = str(data.get("service_name", existing["service_name"])).strip()
-        owner = str(data.get("owner", existing["owner"])).strip()
-        environment = str(data.get("environment", existing["environment"])).strip()
-        risk_level = str(data.get("risk_level", existing["risk_level"])).strip()
-        release_window = str(data.get("release_window", existing["release_window"])).strip()
-        rollback_plan = str(data.get("rollback_plan", existing["rollback_plan"])).strip()
+    updates = {
+        "cr_number": str(data.get("cr_number", existing["cr_number"])).strip().upper(),
+        "title": str(data.get("title", existing["title"])).strip(),
+        "service_name": str(data.get("service_name", existing["service_name"])).strip(),
+        "owner": str(data.get("owner", existing["owner"])).strip(),
+        "environment": str(data.get("environment", existing["environment"])).strip(),
+        "risk_level": str(data.get("risk_level", existing["risk_level"])).strip(),
+        "release_window": str(data.get("release_window", existing["release_window"])).strip(),
+        "rollback_plan": str(data.get("rollback_plan", existing["rollback_plan"])).strip(),
+    }
 
-        try:
-            execute_write(
-                conn,
-                """
-                UPDATE change_requests
-                SET cr_number = %s,
-                    title = %s,
-                    service_name = %s,
-                    owner = %s,
-                    environment = %s,
-                    risk_level = %s,
-                    release_window = %s,
-                    rollback_plan = %s
-                WHERE id = %s
-                """,
-                (
-                    cr_number,
-                    title,
-                    service_name,
-                    owner,
-                    environment,
-                    risk_level,
-                    release_window,
-                    rollback_plan,
-                    change_id,
-                ),
-            )
-        except (pymysql.IntegrityError, sqlite3.IntegrityError):
-            return jsonify({"error": "CR number conflicts with another change request."}), 409
+    try:
+        db.change_requests.update_one({"id": change_id}, {"$set": updates})
+    except DuplicateKeyError:
+        return jsonify({"error": "CR number conflicts with another change request."}), 409
 
-        updated = _fetch_change_with_stats(conn, change_id)
-
-    return jsonify(updated), 200
+    updated = db.change_requests.find_one({"id": change_id})
+    return jsonify(_enrich_change(db, updated)), 200
 
 
 @api_bp.delete("/changes/<int:change_id>")
 def delete_change(change_id: int) -> tuple[Any, int]:
-    with get_db_connection() as conn:
-        existing = execute_fetchone(
-            conn, "SELECT id FROM change_requests WHERE id = %s", (change_id,)
-        )
-        if not existing:
-            return jsonify({"error": CR_NOT_FOUND.format(change_id)}), 404
-        execute_write(conn, "DELETE FROM change_requests WHERE id = %s", (change_id,))
+    db = get_db()
+    result = db.change_requests.delete_one({"id": change_id})
+    if result.deleted_count == 0:
+        return jsonify({"error": CR_NOT_FOUND.format(change_id)}), 404
+
+    db.cab_reviews.delete_many({"change_id": change_id})
     return jsonify({"message": f"Change request {change_id} deleted successfully."}), 200
 
 
@@ -364,49 +220,42 @@ def review_change(change_id: int) -> tuple[Any, int]:
             400,
         )
 
-    with get_db_connection() as conn:
-        existing = execute_fetchone(
-            conn,
-            "SELECT id, status, risk_level FROM change_requests WHERE id = %s",
-            (change_id,),
-        )
-        if not existing:
-            return jsonify({"error": CR_NOT_FOUND.format(change_id)}), 404
+    db = get_db()
+    existing = db.change_requests.find_one({"id": change_id})
+    if not existing:
+        return jsonify({"error": CR_NOT_FOUND.format(change_id)}), 404
 
-        if (
-            decision == "Released"
-            and existing["status"] != "Approved"
-            and existing["risk_level"] != "Emergency"
-        ):
-            return (
-                jsonify(
-                    {
-                        "error": "Governance policy blocks release: Change request must be Approved by CAB first (unless Emergency)."
-                    }
-                ),
-                409,
-            )
-
-        execute_write(
-            conn,
-            """
-            INSERT INTO cab_reviews (change_id, reviewer, decision, comments)
-            VALUES (%s, %s, %s, %s)
-            """,
-            (change_id, reviewer, decision, comments),
+    if (
+        decision == "Released"
+        and existing["status"] != "Approved"
+        and existing["risk_level"] != "Emergency"
+    ):
+        return (
+            jsonify(
+                {
+                    "error": "Governance policy blocks release: Change request must be Approved by CAB first (unless Emergency)."
+                }
+            ),
+            409,
         )
-        execute_write(
-            conn,
-            "UPDATE change_requests SET status = %s WHERE id = %s",
-            (decision, change_id),
-        )
-        updated_change = _fetch_change_with_stats(conn, change_id)
 
+    review_doc = {
+        "id": get_next_sequence(db, "cab_reviews", 2),
+        "change_id": change_id,
+        "reviewer": reviewer,
+        "decision": decision,
+        "comments": comments,
+        "reviewed_at": datetime.now(timezone.utc),
+    }
+    db.cab_reviews.insert_one(review_doc)
+    db.change_requests.update_one({"id": change_id}, {"$set": {"status": decision}})
+
+    updated = db.change_requests.find_one({"id": change_id})
     return (
         jsonify(
             {
                 "message": f"Change request marked as {decision}.",
-                "change": updated_change,
+                "change": _enrich_change(db, updated),
             }
         ),
         200,
@@ -415,66 +264,42 @@ def review_change(change_id: int) -> tuple[Any, int]:
 
 @api_bp.get("/reviews")
 def list_reviews() -> tuple[Any, int]:
+    query: dict[str, Any] = {}
     filter_change_id = request.args.get("change_id")
     filter_decision = request.args.get("decision")
-
-    clauses = []
-    params: list[Any] = []
     if filter_change_id:
-        clauses.append("r.change_id = %s")
-        params.append(int(filter_change_id))
+        query["change_id"] = int(filter_change_id)
     if filter_decision:
-        clauses.append("r.decision = %s")
-        params.append(filter_decision)
+        query["decision"] = filter_decision
 
-    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    db = get_db()
+    review_docs = list(db.cab_reviews.find(query).sort("id", -1))
+    changes_by_id = {
+        c["id"]: c for c in db.change_requests.find({}, {"id": 1, "cr_number": 1, "title": 1, "service_name": 1})
+    }
 
-    with get_db_connection() as conn:
-        rows = execute_fetchall(
-            conn,
-            f"""
-            SELECT
-                r.id,
-                r.change_id,
-                c.cr_number,
-                c.title,
-                c.service_name,
-                r.reviewer,
-                r.decision,
-                r.comments,
-                r.reviewed_at
-            FROM cab_reviews r
-            JOIN change_requests c ON c.id = r.change_id
-            {where_sql}
-            ORDER BY r.id DESC
-            """,
-            tuple(params),
-        )
+    records = []
+    for doc in review_docs:
+        item = _serialize_doc(doc)
+        cr = changes_by_id.get(item["change_id"], {})
+        item["cr_number"] = cr.get("cr_number", "")
+        item["title"] = cr.get("title", "")
+        item["service_name"] = cr.get("service_name", "")
+        records.append(item)
 
-    return jsonify({"records": [_serialize_row(r) for r in rows]}), 200
+    return jsonify({"records": records}), 200
 
 
 @api_bp.get("/dashboard")
 def dashboard_summary() -> tuple[Any, int]:
-    with get_db_connection() as conn:
-        row = execute_fetchone(
-            conn,
-            """
-            SELECT
-                COUNT(*) AS total_changes,
-                COALESCE(SUM(CASE WHEN status = 'Pending CAB' THEN 1 ELSE 0 END), 0) AS pending_cab,
-                COALESCE(SUM(CASE WHEN status IN ('Approved', 'Released') THEN 1 ELSE 0 END), 0) AS approved_changes,
-                COALESCE(SUM(CASE WHEN status = 'Released' THEN 1 ELSE 0 END), 0) AS released_changes,
-                COALESCE(SUM(CASE WHEN risk_level IN ('High', 'Emergency') THEN 1 ELSE 0 END), 0) AS high_risk_changes
-            FROM change_requests
-            """,
-        )
+    db = get_db()
+    docs = list(db.change_requests.find({}, {"status": 1, "risk_level": 1}))
 
-    total = int(row["total_changes"] or 0) if row else 0
-    pending = int(row["pending_cab"] or 0) if row else 0
-    approved = int(row["approved_changes"] or 0) if row else 0
-    released = int(row["released_changes"] or 0) if row else 0
-    high_risk = int(row["high_risk_changes"] or 0) if row else 0
+    total = len(docs)
+    pending = sum(1 for d in docs if d.get("status") == "Pending CAB")
+    approved = sum(1 for d in docs if d.get("status") in {"Approved", "Released"})
+    released = sum(1 for d in docs if d.get("status") == "Released")
+    high_risk = sum(1 for d in docs if d.get("risk_level") in {"High", "Emergency"})
     approval_rate = round((approved / total) * 100.0, 2) if total > 0 else 0.0
 
     return (
