@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import os
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+import jwt
 from flask import Blueprint, Flask, jsonify, request
 from flask_cors import CORS
-from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from pymongo.errors import DuplicateKeyError
 from werkzeug.security import check_password_hash
 
@@ -18,24 +18,31 @@ VALID_ENVIRONMENTS = {"Production", "Staging", "DR", "Development"}
 RISK_BASE_SCORES = {"Low": 20, "Medium": 50, "High": 80, "Emergency": 95}
 VALID_DECISIONS = {"Approved", "Changes Requested", "Rejected", "Released"}
 CR_NOT_FOUND = "Change request {} not found."
-TOKEN_MAX_AGE_SECONDS = 86400
+JWT_ALGORITHM = "HS256"
+TOKEN_TTL_HOURS = 24
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
 
 
-def _serializer() -> URLSafeTimedSerializer:
-    secret = os.environ.get("AUTH_SECRET_KEY", "cab-governance-dev-signing-key")
-    return URLSafeTimedSerializer(secret, salt="cab-auth-token")
+def _jwt_secret() -> str:
+    return os.environ.get("JWT_SECRET_KEY", "cab-governance-dev-jwt-secret")
 
 
 def _issue_token(user: dict[str, Any]) -> str:
-    return _serializer().dumps(
-        {"username": user["username"], "name": user["name"], "role": user["role"]}
-    )
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": user["username"],
+        "username": user["username"],
+        "name": user["name"],
+        "role": user["role"],
+        "iat": now,
+        "exp": now + timedelta(hours=TOKEN_TTL_HOURS),
+    }
+    return jwt.encode(payload, _jwt_secret(), algorithm=JWT_ALGORITHM)
 
 
 def _current_user() -> dict[str, Any] | None:
-    """Extract and validate Bearer token from Authorization header."""
+    """Extract and validate JWT Bearer token from Authorization header."""
     header = request.headers.get("Authorization", "")
     if not header.startswith("Bearer "):
         return None
@@ -43,8 +50,8 @@ def _current_user() -> dict[str, Any] | None:
     if not token:
         return None
     try:
-        return _serializer().loads(token, max_age=TOKEN_MAX_AGE_SECONDS)
-    except (BadSignature, SignatureExpired):
+        return jwt.decode(token, _jwt_secret(), algorithms=[JWT_ALGORITHM])
+    except jwt.PyJWTError:
         return None
 
 

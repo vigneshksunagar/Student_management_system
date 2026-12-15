@@ -49,6 +49,7 @@ def test_authentication_and_session(client):
     assert client.post("/api/auth/login", json={"username": ""}).status_code == 400
 
     emp_headers = _auth_header(client, "rahul", "emp123")
+    assert emp_headers["Authorization"].split(" ")[1].count(".") == 2
     me_res = client.get("/api/auth/me", headers=emp_headers)
     assert me_res.status_code == 200
     assert me_res.get_json()["user"]["role"] == "employee"
