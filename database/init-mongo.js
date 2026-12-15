@@ -3,9 +3,11 @@ db = db.getSiblingDB("cab_governance_db");
 db.createCollection("change_requests");
 db.createCollection("cab_reviews");
 db.createCollection("counters");
+db.createCollection("users");
 
 db.change_requests.createIndex({ cr_number: 1 }, { unique: true });
 db.change_requests.createIndex({ id: 1 }, { unique: true });
+db.users.createIndex({ username: 1 }, { unique: true });
 
 if (db.change_requests.countDocuments({}) === 0) {
   db.change_requests.insertMany([
@@ -15,6 +17,7 @@ if (db.change_requests.countDocuments({}) === 0) {
       title: "Zero-Downtime Auth Token Rotation",
       service_name: "Auth Service",
       owner: "Rahul",
+      submitted_by: "rahul",
       environment: "Production",
       risk_level: "High",
       release_window: "2026-12-18 01:00 UTC",
@@ -28,6 +31,7 @@ if (db.change_requests.countDocuments({}) === 0) {
       title: "TLS 1.3 Gateway Policy Upgrade",
       service_name: "API Gateway",
       owner: "Priya",
+      submitted_by: "priya",
       environment: "Production",
       risk_level: "Medium",
       release_window: "2026-12-19 03:00 UTC",
@@ -41,6 +45,7 @@ if (db.change_requests.countDocuments({}) === 0) {
       title: "Read-Replica Failover Tuning",
       service_name: "Database Cluster",
       owner: "Arjun",
+      submitted_by: "rahul",
       environment: "Staging",
       risk_level: "Low",
       release_window: "2026-12-20 04:00 UTC",

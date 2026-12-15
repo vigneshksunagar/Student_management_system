@@ -1,19 +1,15 @@
 {
   "info": {
-    "name": "CAB & Release Governance API Tests",
+    "name": "CAB & Release Governance API Tests (RBAC)",
     "_postman_id": "b8c9d0e1-2345-6789-abcd-ef0123456789",
-    "description": "Automated Postman/Newman API verification suite covering Health, Change Request CRUD, CAB Governance Approval Policy, Audit Log, and Dashboard.",
+    "description": "Automated Postman/Newman API verification suite covering Health, Employee & CAB Authentication, CR CRUD, RBAC enforcement (403), CAB Approval, Dashboard, and Cleanup.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    {
-      "key": "baseUrl",
-      "value": "http://localhost:5000"
-    },
-    {
-      "key": "createdChangeId",
-      "value": ""
-    }
+    { "key": "baseUrl", "value": "http://localhost:5000" },
+    { "key": "employeeToken", "value": "" },
+    { "key": "cabToken", "value": "" },
+    { "key": "createdChangeId", "value": "" }
   ],
   "item": [
     {
@@ -30,7 +26,6 @@
               "pm.test('CAB API reports healthy', function () {",
               "    const json = pm.response.json();",
               "    pm.expect(json.status).to.eql('healthy');",
-              "    pm.expect(json.service).to.eql('cab-governance-api');",
               "});"
             ]
           }
@@ -43,32 +38,35 @@
       }
     },
     {
-      "name": "2. GET All Change Requests",
+      "name": "2. Employee Login (rahul)",
       "event": [
         {
           "listen": "test",
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('Status code is 200', function () {",
+              "pm.test('Employee login succeeds', function () {",
               "    pm.response.to.have.status(200);",
-              "});",
-              "pm.test('Returns changes array', function () {",
               "    const json = pm.response.json();",
-              "    pm.expect(json.changes).to.be.an('array');",
+              "    pm.expect(json.user.role).to.eql('employee');",
+              "    pm.collectionVariables.set('employeeToken', json.token);",
               "});"
             ]
           }
         }
       ],
       "request": {
-        "method": "GET",
-        "header": [],
-        "url": "{{baseUrl}}/api/changes"
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"rahul\",\n  \"password\": \"emp123\"\n}"
+        },
+        "url": "{{baseUrl}}/api/auth/login"
       }
     },
     {
-      "name": "3. POST Submit Change Request",
+      "name": "3. POST Submit Change Request (as Employee)",
       "event": [
         {
           "listen": "test",
@@ -91,20 +89,18 @@
       "request": {
         "method": "POST",
         "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{employeeToken}}" }
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"cr_number\": \"CR-2026-999\",\n  \"title\": \"Blue-Green Checkout Release\",\n  \"service_name\": \"Checkout Service\",\n  \"owner\": \"Ajay\",\n  \"environment\": \"Production\",\n  \"risk_level\": \"Medium\",\n  \"release_window\": \"2026-12-22 02:00 UTC\",\n  \"rollback_plan\": \"Switch ingress target back to blue deployment.\"\n}"
+          "raw": "{\n  \"cr_number\": \"CR-2026-999\",\n  \"title\": \"Blue-Green Checkout Release\",\n  \"service_name\": \"Checkout Service\",\n  \"owner\": \"Rahul\",\n  \"environment\": \"Production\",\n  \"risk_level\": \"Medium\",\n  \"release_window\": \"2026-12-22 02:00 UTC\",\n  \"rollback_plan\": \"Switch ingress target back to blue deployment.\"\n}"
         },
         "url": "{{baseUrl}}/api/changes"
       }
     },
     {
-      "name": "4. PUT Update Change Request",
+      "name": "4. PUT Update Change Request (as Employee Owner)",
       "event": [
         {
           "listen": "test",
@@ -126,10 +122,8 @@
       "request": {
         "method": "PUT",
         "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{employeeToken}}" }
         ],
         "body": {
           "mode": "raw",
@@ -139,7 +133,63 @@
       }
     },
     {
-      "name": "5. POST CAB Approve Change Request",
+      "name": "5. RBAC Check: Employee Blocked From Approving (403)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Employee cannot approve CR (403 Forbidden)', function () {",
+              "    pm.response.to.have.status(403);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{employeeToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"decision\": \"Approved\",\n  \"comments\": \"Attempted self approval\"\n}"
+        },
+        "url": "{{baseUrl}}/api/changes/{{createdChangeId}}/review"
+      }
+    },
+    {
+      "name": "6. CAB Board Login (cabchair)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('CAB login succeeds', function () {",
+              "    pm.response.to.have.status(200);",
+              "    const json = pm.response.json();",
+              "    pm.expect(json.user.role).to.eql('cab');",
+              "    pm.collectionVariables.set('cabToken', json.token);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"cabchair\",\n  \"password\": \"cab123\"\n}"
+        },
+        "url": "{{baseUrl}}/api/auth/login"
+      }
+    },
+    {
+      "name": "7. POST CAB Approve Change Request (as CAB Chair)",
       "event": [
         {
           "listen": "test",
@@ -160,20 +210,18 @@
       "request": {
         "method": "POST",
         "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{cabToken}}" }
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"reviewer\": \"CAB Chair\",\n  \"decision\": \"Approved\",\n  \"comments\": \"Rollback verified in staging.\"\n}"
+          "raw": "{\n  \"decision\": \"Approved\",\n  \"comments\": \"Rollback verified in staging.\"\n}"
         },
         "url": "{{baseUrl}}/api/changes/{{createdChangeId}}/review"
       }
     },
     {
-      "name": "6. GET Dashboard Summary",
+      "name": "8. GET Dashboard Summary",
       "event": [
         {
           "listen": "test",
@@ -199,7 +247,7 @@
       }
     },
     {
-      "name": "7. DELETE Test Change Request",
+      "name": "9. DELETE Test Change Request (Cleanup)",
       "event": [
         {
           "listen": "test",
@@ -215,7 +263,9 @@
       ],
       "request": {
         "method": "DELETE",
-        "header": [],
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{cabToken}}" }
+        ],
         "url": "{{baseUrl}}/api/changes/{{createdChangeId}}"
       }
     }

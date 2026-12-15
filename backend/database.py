@@ -8,6 +8,7 @@ from typing import Any
 
 import mongomock
 from pymongo import ASCENDING, MongoClient, ReturnDocument
+from werkzeug.security import generate_password_hash
 
 _MOCK_CLIENT: mongomock.MongoClient | None = None
 _REAL_CLIENT: MongoClient | None = None
@@ -19,6 +20,7 @@ SEED_CHANGES = [
         "title": "Zero-Downtime Auth Token Rotation",
         "service_name": "Auth Service",
         "owner": "Rahul",
+        "submitted_by": "rahul",
         "environment": "Production",
         "risk_level": "High",
         "release_window": "2026-12-18 01:00 UTC",
@@ -31,6 +33,7 @@ SEED_CHANGES = [
         "title": "TLS 1.3 Gateway Policy Upgrade",
         "service_name": "API Gateway",
         "owner": "Priya",
+        "submitted_by": "priya",
         "environment": "Production",
         "risk_level": "Medium",
         "release_window": "2026-12-19 03:00 UTC",
@@ -43,12 +46,20 @@ SEED_CHANGES = [
         "title": "Read-Replica Failover Tuning",
         "service_name": "Database Cluster",
         "owner": "Arjun",
+        "submitted_by": "rahul",
         "environment": "Staging",
         "risk_level": "Low",
         "release_window": "2026-12-20 04:00 UTC",
         "rollback_plan": "Reset replica lag threshold parameter group.",
         "status": "Pending CAB",
     },
+]
+
+DEMO_USERS = [
+    ("rahul", "Rahul (Engineering)", "employee", "EMP_SEED_CRED", "emp123"),
+    ("priya", "Priya (Platform)", "employee", "EMP_SEED_CRED", "emp123"),
+    ("cabchair", "CAB Chair", "cab", "CAB_SEED_CRED", "cab123"),
+    ("secops", "SecOps Lead", "cab", "CAB_SEED_CRED", "cab123"),
 ]
 
 
@@ -78,9 +89,22 @@ def _get_client() -> Any:
 
 
 def _ensure_initialized(db: Any) -> None:
-    """Create unique indexes and seed sample Change Requests if empty."""
+    """Create unique indexes and seed sample users and Change Requests if missing."""
     db.change_requests.create_index([("cr_number", ASCENDING)], unique=True)
     db.change_requests.create_index([("id", ASCENDING)], unique=True)
+    db.users.create_index([("username", ASCENDING)], unique=True)
+
+    if db.users.count_documents({}) == 0:
+        user_docs = [
+            {
+                "username": uname,
+                "name": display_name,
+                "role": role,
+                "password_hash": generate_password_hash(os.environ.get(env_key, fallback)),
+            }
+            for uname, display_name, role, env_key, fallback in DEMO_USERS
+        ]
+        db.users.insert_many(user_docs)
 
     if db.change_requests.count_documents({}) == 0:
         now = datetime.now(timezone.utc)

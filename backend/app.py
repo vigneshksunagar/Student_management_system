@@ -1,4 +1,4 @@
-"""Flask REST API for the Change Advisory Board & Release Governance System (MongoDB)."""
+"""Flask REST API for the Change Advisory Board & Release Governance System (MongoDB + RBAC)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,9 @@ from typing import Any
 
 from flask import Blueprint, Flask, jsonify, request
 from flask_cors import CORS
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from pymongo.errors import DuplicateKeyError
+from werkzeug.security import check_password_hash
 
 from database import get_db, get_db_backend, get_next_sequence
 
@@ -16,15 +18,54 @@ VALID_ENVIRONMENTS = {"Production", "Staging", "DR", "Development"}
 RISK_BASE_SCORES = {"Low": 20, "Medium": 50, "High": 80, "Emergency": 95}
 VALID_DECISIONS = {"Approved", "Changes Requested", "Rejected", "Released"}
 CR_NOT_FOUND = "Change request {} not found."
+TOKEN_MAX_AGE_SECONDS = 86400
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
+
+
+def _serializer() -> URLSafeTimedSerializer:
+    secret = os.environ.get("AUTH_SECRET_KEY", "cab-governance-dev-signing-key")
+    return URLSafeTimedSerializer(secret, salt="cab-auth-token")
+
+
+def _issue_token(user: dict[str, Any]) -> str:
+    return _serializer().dumps(
+        {"username": user["username"], "name": user["name"], "role": user["role"]}
+    )
+
+
+def _current_user() -> dict[str, Any] | None:
+    """Extract and validate Bearer token from Authorization header."""
+    header = request.headers.get("Authorization", "")
+    if not header.startswith("Bearer "):
+        return None
+    token = header.split(" ", 1)[1].strip()
+    if not token:
+        return None
+    try:
+        return _serializer().loads(token, max_age=TOKEN_MAX_AGE_SECONDS)
+    except (BadSignature, SignatureExpired):
+        return None
+
+
+def _require_auth(required_role: str | None = None) -> tuple[dict[str, Any] | None, tuple[Any, int] | None]:
+    """Enforce authentication and optional role requirement."""
+    user = _current_user()
+    if not user:
+        return None, (jsonify({"error": "Authentication required. Please sign in."}), 401)
+    if required_role and user.get("role") != required_role:
+        return None, (
+            jsonify({"error": f"Forbidden: '{required_role}' role is required for this action."}),
+            403,
+        )
+    return user, None
 
 
 def _serialize_doc(doc: dict[str, Any]) -> dict[str, Any]:
     """Strip internal MongoDB _id and convert date/datetime objects to ISO strings."""
     result: dict[str, Any] = {}
     for key, value in doc.items():
-        if key == "_id":
+        if key in {"_id", "password_hash"}:
             continue
         result[key] = value.isoformat() if isinstance(value, (date, datetime)) else value
     return result
@@ -95,15 +136,55 @@ def health_check() -> tuple[Any, int]:
     )
 
 
+@api_bp.post("/auth/login")
+def login() -> tuple[Any, int]:
+    data = request.get_json(silent=True) or {}
+    username = str(data.get("username", "")).strip().lower()
+    password = str(data.get("password", ""))
+    if not username or not password:
+        return jsonify({"error": "Username and password are required."}), 400
+
+    db = get_db()
+    user = db.users.find_one({"username": username})
+    if not user or not check_password_hash(user["password_hash"], password):
+        return jsonify({"error": "Invalid username or password."}), 401
+
+    token = _issue_token(user)
+    return (
+        jsonify(
+            {
+                "token": token,
+                "user": {
+                    "username": user["username"],
+                    "name": user["name"],
+                    "role": user["role"],
+                },
+            }
+        ),
+        200,
+    )
+
+
+@api_bp.get("/auth/me")
+def current_session() -> tuple[Any, int]:
+    user, err = _require_auth()
+    if err:
+        return err
+    return jsonify({"user": user}), 200
+
+
 @api_bp.get("/changes")
 def list_changes() -> tuple[Any, int]:
     query: dict[str, Any] = {}
     status_filter = request.args.get("status")
     risk_filter = request.args.get("risk_level")
+    submitted_by = request.args.get("submitted_by")
     if status_filter:
         query["status"] = status_filter
     if risk_filter:
         query["risk_level"] = risk_filter
+    if submitted_by:
+        query["submitted_by"] = submitted_by
 
     db = get_db()
     docs = list(db.change_requests.find(query).sort("id", 1))
@@ -126,6 +207,10 @@ def get_change(change_id: int) -> tuple[Any, int]:
 
 @api_bp.post("/changes")
 def create_change() -> tuple[Any, int]:
+    user, err = _require_auth()
+    if err:
+        return err
+
     data = request.get_json(silent=True) or {}
     error = _validate_change_payload(data, partial=False)
     if error:
@@ -141,6 +226,7 @@ def create_change() -> tuple[Any, int]:
         "title": str(data["title"]).strip(),
         "service_name": str(data["service_name"]).strip(),
         "owner": str(data["owner"]).strip(),
+        "submitted_by": user["username"],
         "environment": str(data["environment"]).strip(),
         "risk_level": str(data["risk_level"]).strip(),
         "release_window": str(data["release_window"]).strip(),
@@ -159,6 +245,10 @@ def create_change() -> tuple[Any, int]:
 
 @api_bp.put("/changes/<int:change_id>")
 def update_change(change_id: int) -> tuple[Any, int]:
+    user, err = _require_auth()
+    if err:
+        return err
+
     data = request.get_json(silent=True) or {}
     if not data:
         return jsonify({"error": "Request body is required."}), 400
@@ -171,6 +261,9 @@ def update_change(change_id: int) -> tuple[Any, int]:
     existing = db.change_requests.find_one({"id": change_id})
     if not existing:
         return jsonify({"error": CR_NOT_FOUND.format(change_id)}), 404
+
+    if user["role"] != "cab" and existing.get("submitted_by") != user["username"]:
+        return jsonify({"error": "Forbidden: Employees can only edit their own change requests."}), 403
 
     updates = {
         "cr_number": str(data.get("cr_number", existing["cr_number"])).strip().upper(),
@@ -194,19 +287,31 @@ def update_change(change_id: int) -> tuple[Any, int]:
 
 @api_bp.delete("/changes/<int:change_id>")
 def delete_change(change_id: int) -> tuple[Any, int]:
+    user, err = _require_auth()
+    if err:
+        return err
+
     db = get_db()
-    result = db.change_requests.delete_one({"id": change_id})
-    if result.deleted_count == 0:
+    existing = db.change_requests.find_one({"id": change_id})
+    if not existing:
         return jsonify({"error": CR_NOT_FOUND.format(change_id)}), 404
 
+    if user["role"] != "cab" and existing.get("submitted_by") != user["username"]:
+        return jsonify({"error": "Forbidden: Employees can only delete their own change requests."}), 403
+
+    db.change_requests.delete_one({"id": change_id})
     db.cab_reviews.delete_many({"change_id": change_id})
     return jsonify({"message": f"Change request {change_id} deleted successfully."}), 200
 
 
 @api_bp.post("/changes/<int:change_id>/review")
 def review_change(change_id: int) -> tuple[Any, int]:
+    user, err = _require_auth(required_role="cab")
+    if err:
+        return err
+
     data = request.get_json(silent=True) or {}
-    reviewer = str(data.get("reviewer") or "CAB Reviewer").strip()
+    reviewer = user["name"]
     decision = str(data.get("decision", "")).strip()
     comments = str(data.get("comments") or "").strip()
 

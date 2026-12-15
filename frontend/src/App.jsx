@@ -1,11 +1,19 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { api } from "./api";
-import AuditLog from "./components/AuditLog";
-import ChangeRequestForm from "./components/ChangeRequestForm";
-import ChangeRequestTable from "./components/ChangeRequestTable";
-import DashboardStats from "./components/DashboardStats";
+import { api, clearSession, getStoredSession } from "./api";
+import CabBoardPage from "./components/CabBoardPage";
+import EmployeePortal from "./components/EmployeePortal";
+import LoginPage from "./components/LoginPage";
+
+function resolveRoute(user) {
+  const path = window.location.pathname;
+  if (!user) return "/login";
+  if (path === "/employee" || path === "/cab") return path;
+  return user.role === "cab" ? "/cab" : "/employee";
+}
 
 export default function App() {
+  const [session, setSession] = useState(() => getStoredSession());
+  const [route, setRoute] = useState(() => resolveRoute(getStoredSession()?.user));
   const [changes, setChanges] = useState([]);
   const [dashboard, setDashboard] = useState({
     total_changes: 0,
@@ -17,12 +25,25 @@ export default function App() {
   const [reviews, setReviews] = useState([]);
   const [statusFilter, setStatusFilter] = useState("");
   const [filterChangeId, setFilterChangeId] = useState("");
-  const [reviewerName, setReviewerName] = useState("CAB Chair");
   const [editingChange, setEditingChange] = useState(null);
   const [saving, setSaving] = useState(false);
   const [banner, setBanner] = useState(null);
+  const [loginError, setLoginError] = useState(null);
+
+  const navigate = useCallback((nextRoute) => {
+    window.history.pushState({}, "", nextRoute);
+    setRoute(nextRoute);
+    setBanner(null);
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => setRoute(resolveRoute(session?.user));
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [session]);
 
   const loadData = useCallback(async () => {
+    if (!session?.user) return;
     try {
       const [changesRes, dashRes, reviewsRes] = await Promise.all([
         api.getChanges({ status: statusFilter || undefined }),
@@ -35,11 +56,31 @@ export default function App() {
     } catch (err) {
       setBanner({ type: "error", text: err.message });
     }
-  }, [statusFilter, filterChangeId]);
+  }, [session, statusFilter, filterChangeId]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const handleLogin = async (username, password) => {
+    setLoginError(null);
+    try {
+      const res = await api.login(username, password);
+      setSession({ token: res.token, user: res.user });
+      const target = res.user.role === "cab" ? "/cab" : "/employee";
+      navigate(target);
+    } catch (err) {
+      setLoginError(err.message);
+    }
+  };
+
+  const handleLogout = () => {
+    clearSession();
+    setSession(null);
+    setEditingChange(null);
+    setBanner(null);
+    navigate("/login");
+  };
 
   const handleSaveChange = async (form) => {
     setSaving(true);
@@ -81,7 +122,6 @@ export default function App() {
     setBanner(null);
     try {
       const res = await api.reviewChange(changeId, {
-        reviewer: reviewerName.trim() || "CAB Chair",
         decision,
         comments: `CAB gate action: ${decision}`
       });
@@ -92,10 +132,23 @@ export default function App() {
     }
   };
 
+  const user = session?.user;
+  const roleLabel = user?.role === "cab" ? "CAB Board" : "Employee";
+
+  const employeeBtnClass =
+    route === "/employee"
+      ? "bg-indigo-600 text-white"
+      : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50";
+
+  const cabBtnClass =
+    route === "/cab"
+      ? "bg-indigo-600 text-white"
+      : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50";
+
   return (
     <div className="min-h-screen bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
               Change Advisory Board &amp; Release Governance System
@@ -104,9 +157,35 @@ export default function App() {
               React + Tailwind CSS &middot; Flask REST API &middot; MongoDB &middot; Jenkins &amp; Docker CI/CD
             </p>
           </div>
-          <span className="inline-flex w-fit items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
-            High-Risk CRs: {dashboard.high_risk_changes ?? 0} &middot; Automated CI/CD Active
-          </span>
+
+          {user && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigate("/employee")}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${employeeBtnClass}`}
+              >
+                Employee Portal
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate("/cab")}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${cabBtnClass}`}
+              >
+                CAB Governance Board
+              </button>
+              <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                {user.name} &middot; {roleLabel}
+              </span>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+              >
+                Sign Out
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
@@ -130,32 +209,37 @@ export default function App() {
           </div>
         )}
 
-        <DashboardStats stats={dashboard} />
+        {!user && <LoginPage onLogin={handleLogin} errorMessage={loginError} />}
 
-        <ChangeRequestForm
-          editingChange={editingChange}
-          onSave={handleSaveChange}
-          onCancelEdit={() => setEditingChange(null)}
-          saving={saving}
-        />
+        {user && route === "/employee" && (
+          <EmployeePortal
+            user={user}
+            changes={changes}
+            editingChange={editingChange}
+            onSave={handleSaveChange}
+            onCancelEdit={() => setEditingChange(null)}
+            onEdit={setEditingChange}
+            onDelete={handleDeleteChange}
+            saving={saving}
+          />
+        )}
 
-        <ChangeRequestTable
-          changes={changes}
-          statusFilter={statusFilter}
-          onStatusFilterChange={setStatusFilter}
-          reviewerName={reviewerName}
-          onReviewerNameChange={setReviewerName}
-          onDecision={handleDecision}
-          onEdit={setEditingChange}
-          onDelete={handleDeleteChange}
-        />
-
-        <AuditLog
-          records={reviews}
-          changes={changes}
-          filterChangeId={filterChangeId}
-          onFilterChange={setFilterChangeId}
-        />
+        {user && route === "/cab" && (
+          <CabBoardPage
+            user={user}
+            dashboard={dashboard}
+            changes={changes}
+            reviews={reviews}
+            statusFilter={statusFilter}
+            onStatusFilterChange={setStatusFilter}
+            filterChangeId={filterChangeId}
+            onFilterChangeId={setFilterChangeId}
+            onDecision={handleDecision}
+            onDelete={handleDeleteChange}
+            onNavigateEmployee={() => navigate("/employee")}
+            onLogout={handleLogout}
+          />
+        )}
       </main>
     </div>
   );

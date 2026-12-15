@@ -18,10 +18,8 @@ export default function ChangeRequestTable({
   changes,
   statusFilter,
   onStatusFilterChange,
-  reviewerName,
-  onReviewerNameChange,
+  reviewerDisplay,
   onDecision,
-  onEdit,
   onDelete
 }) {
   return (
@@ -32,33 +30,23 @@ export default function ChangeRequestTable({
             Change Advisory Board Queue &amp; Release Gate
           </h2>
           <p className="text-sm text-slate-500">
-            Review risk scores, enforce CAB approval before production release, and manage release windows.
+            Authenticated reviewer: <span className="font-semibold text-slate-700">{reviewerDisplay}</span>
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <input
-            type="text"
-            value={reviewerName}
-            onChange={(e) => onReviewerNameChange(e.target.value)}
-            placeholder="CAB Reviewer Name"
-            aria-label="CAB Reviewer Name"
-            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"
-          />
-          <select
-            value={statusFilter}
-            onChange={(e) => onStatusFilterChange(e.target.value)}
-            aria-label="Filter by Status"
-            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"
-          >
-            <option value="">All Statuses</option>
-            <option value="Pending CAB">Pending CAB</option>
-            <option value="Approved">Approved</option>
-            <option value="Changes Requested">Changes Requested</option>
-            <option value="Rejected">Rejected</option>
-            <option value="Released">Released</option>
-          </select>
-        </div>
+        <select
+          value={statusFilter}
+          onChange={(e) => onStatusFilterChange(e.target.value)}
+          aria-label="Filter by Status"
+          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"
+        >
+          <option value="">All Statuses</option>
+          <option value="Pending CAB">Pending CAB</option>
+          <option value="Approved">Approved</option>
+          <option value="Changes Requested">Changes Requested</option>
+          <option value="Rejected">Rejected</option>
+          <option value="Released">Released</option>
+        </select>
       </div>
 
       <div className="overflow-x-auto">
@@ -73,7 +61,7 @@ export default function ChangeRequestTable({
               <th className="px-4 py-3">Release Window</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">CAB Gate Actions</th>
-              <th className="px-4 py-3 text-right">Manage</th>
+              <th className="px-4 py-3 text-right">Archive</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 bg-white">
@@ -151,22 +139,13 @@ export default function ChangeRequestTable({
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <div className="inline-flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onEdit(cr)}
-                          className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDelete(cr.id, cr.cr_number)}
-                          className="rounded-md border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50"
-                        >
-                          Delete
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onDelete(cr.id, cr.cr_number)}
+                        className="rounded-md border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                      >
+                        Delete
+                      </button>
                     </td>
                   </tr>
                 );

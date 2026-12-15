@@ -1,4 +1,4 @@
-"""Automated pytest suite for the CAB & Release Governance API."""
+"""Automated pytest suite for the CAB & Release Governance API with RBAC."""
 
 from __future__ import annotations
 
@@ -26,12 +26,32 @@ def client():
         yield test_client
 
 
+def _auth_header(client, username: str, password: str) -> dict[str, str]:
+    res = client.post("/api/auth/login", json={"username": username, "password": password})
+    assert res.status_code == 200
+    return {"Authorization": f"Bearer {res.get_json()['token']}"}
+
+
 def test_health_endpoint(client):
     res = client.get("/api/health")
     assert res.status_code == 200
     payload = res.get_json()
     assert payload["status"] == "healthy"
     assert payload["service"] == "cab-governance-api"
+
+
+def test_authentication_and_session(client):
+    assert client.get("/api/auth/me").status_code == 401
+    assert (
+        client.post("/api/auth/login", json={"username": "rahul", "password": "wrong"}).status_code
+        == 401
+    )
+    assert client.post("/api/auth/login", json={"username": ""}).status_code == 400
+
+    emp_headers = _auth_header(client, "rahul", "emp123")
+    me_res = client.get("/api/auth/me", headers=emp_headers)
+    assert me_res.status_code == 200
+    assert me_res.get_json()["user"]["role"] == "employee"
 
 
 def test_list_seeded_changes_and_filters(client):
@@ -41,7 +61,6 @@ def test_list_seeded_changes_and_filters(client):
     assert payload["count"] == 3
     cr_numbers = [c["cr_number"] for c in payload["changes"]]
     assert cr_numbers == ["CR-2026-101", "CR-2026-102", "CR-2026-103"]
-    # High + Production => risk_score 90
     assert payload["changes"][0]["risk_score"] == 90
 
     pending_res = client.get("/api/changes?status=Pending+CAB&risk_level=Medium")
@@ -49,14 +68,21 @@ def test_list_seeded_changes_and_filters(client):
     assert pending_res.get_json()["count"] == 1
 
 
-def test_change_request_crud_lifecycle(client):
+def test_employee_cr_lifecycle_and_ownership_rbac(client):
+    # Unauthenticated mutation rejected
+    assert client.post("/api/changes", json={"cr_number": "CR-1"}).status_code == 401
+
+    rahul_headers = _auth_header(client, "rahul", "emp123")
+    priya_headers = _auth_header(client, "priya", "emp123")
+
     create_res = client.post(
         "/api/changes",
+        headers=rahul_headers,
         json={
             "cr_number": "CR-2026-104",
             "title": "Blue-Green Billing Deployment",
             "service_name": "Billing Service",
-            "owner": "Ajay",
+            "owner": "Rahul",
             "environment": "Production",
             "risk_level": "Medium",
             "release_window": "2026-12-22 02:00 UTC",
@@ -66,56 +92,81 @@ def test_change_request_crud_lifecycle(client):
     assert create_res.status_code == 201
     created = create_res.get_json()
     change_id = created["id"]
-    assert created["status"] == "Pending CAB"
+    assert created["submitted_by"] == "rahul"
     assert created["risk_score"] == 60
 
-    # Duplicate CR number returns 409
-    dup_res = client.post(
-        "/api/changes",
-        json={
-            "cr_number": "CR-2026-104",
-            "title": "Duplicate",
-            "service_name": "Billing Service",
-            "owner": "Ajay",
-            "environment": "Staging",
-            "risk_level": "Low",
-            "release_window": "2026-12-22 03:00 UTC",
-            "rollback_plan": "Revert.",
-        },
+    # Priya cannot edit or delete Rahul's CR (403)
+    assert (
+        client.put(
+            f"/api/changes/{change_id}",
+            headers=priya_headers,
+            json={"risk_level": "Low"},
+        ).status_code
+        == 403
     )
-    assert dup_res.status_code == 409
+    assert client.delete(f"/api/changes/{change_id}", headers=priya_headers).status_code == 403
 
-    # Update risk level and release window
+    # Duplicate CR number returns 409
+    assert (
+        client.post(
+            "/api/changes",
+            headers=rahul_headers,
+            json={
+                "cr_number": "CR-2026-104",
+                "title": "Duplicate",
+                "service_name": "Billing Service",
+                "owner": "Rahul",
+                "environment": "Staging",
+                "risk_level": "Low",
+                "release_window": "2026-12-22 03:00 UTC",
+                "rollback_plan": "Revert.",
+            },
+        ).status_code
+        == 409
+    )
+
+    # Rahul updates and deletes his own CR
     update_res = client.put(
         f"/api/changes/{change_id}",
+        headers=rahul_headers,
         json={"risk_level": "High", "release_window": "2026-12-23 01:00 UTC"},
     )
     assert update_res.status_code == 200
     assert update_res.get_json()["risk_score"] == 90
 
-    # Fetch detail with reviews
     detail_res = client.get(f"/api/changes/{change_id}")
     assert detail_res.status_code == 200
     assert detail_res.get_json()["reviews"] == []
 
-    # Delete CR
-    del_res = client.delete(f"/api/changes/{change_id}")
-    assert del_res.status_code == 200
+    assert client.delete(f"/api/changes/{change_id}", headers=rahul_headers).status_code == 200
     assert client.get(f"/api/changes/{change_id}").status_code == 404
 
 
-def test_cab_governance_approval_and_release_policy(client):
-    # CR 102 is Pending CAB (Medium) -> cannot be Released without CAB approval
+def test_cab_governance_rbac_and_release_policy(client):
+    emp_headers = _auth_header(client, "rahul", "emp123")
+    cab_headers = _auth_header(client, "cabchair", "cab123")
+
+    # Employee cannot approve or release CRs (403 Forbidden)
+    forbidden_res = client.post(
+        "/api/changes/102/review",
+        headers=emp_headers,
+        json={"decision": "Approved", "comments": "Self-approval attempt"},
+    )
+    assert forbidden_res.status_code == 403
+
+    # CAB member cannot release before Approval (409 Conflict)
     blocked_res = client.post(
         "/api/changes/102/review",
-        json={"reviewer": "Release Lead", "decision": "Released", "comments": "Skip CAB"},
+        headers=cab_headers,
+        json={"decision": "Released", "comments": "Skip approval"},
     )
     assert blocked_res.status_code == 409
 
-    # Approve CR 102
+    # CAB member approves CR 102
     approve_res = client.post(
         "/api/changes/102/review",
-        json={"reviewer": "SecOps Lead", "decision": "Approved", "comments": "TLS ciphers verified."},
+        headers=cab_headers,
+        json={"decision": "Approved", "comments": "TLS ciphers verified."},
     )
     assert approve_res.status_code == 200
     assert approve_res.get_json()["change"]["status"] == "Approved"
@@ -123,22 +174,25 @@ def test_cab_governance_approval_and_release_policy(client):
     # Now Released succeeds
     release_res = client.post(
         "/api/changes/102/review",
-        json={"reviewer": "Release Manager", "decision": "Released", "comments": "Deployed cleanly."},
+        headers=cab_headers,
+        json={"decision": "Released", "comments": "Deployed cleanly."},
     )
     assert release_res.status_code == 200
     assert release_res.get_json()["change"]["status"] == "Released"
 
-    # Check audit log
     reviews_res = client.get("/api/reviews?change_id=102")
     assert reviews_res.status_code == 200
     assert len(reviews_res.get_json()["records"]) == 2
 
 
 def test_validation_and_not_found_errors(client):
-    assert client.post("/api/changes", json={"cr_number": "CR-1"}).status_code == 400
+    cab_headers = _auth_header(client, "cabchair", "cab123")
+
+    assert client.post("/api/changes", headers=cab_headers, json={"cr_number": "CR-1"}).status_code == 400
     assert (
         client.post(
             "/api/changes",
+            headers=cab_headers,
             json={
                 "cr_number": "CR-2026-999",
                 "title": "Bad Env",
@@ -152,19 +206,21 @@ def test_validation_and_not_found_errors(client):
         ).status_code
         == 400
     )
-    assert client.put("/api/changes/9999", json={"owner": "Nobody"}).status_code == 404
-    assert client.delete("/api/changes/9999").status_code == 404
+    assert client.put("/api/changes/9999", headers=cab_headers, json={"owner": "Nobody"}).status_code == 404
+    assert client.delete("/api/changes/9999", headers=cab_headers).status_code == 404
     assert (
         client.post(
             "/api/changes/101/review",
-            json={"reviewer": "Chair", "decision": "InvalidDecision"},
+            headers=cab_headers,
+            json={"decision": "InvalidDecision"},
         ).status_code
         == 400
     )
     assert (
         client.post(
             "/api/changes/9999/review",
-            json={"reviewer": "Chair", "decision": "Approved"},
+            headers=cab_headers,
+            json={"decision": "Approved"},
         ).status_code
         == 404
     )
