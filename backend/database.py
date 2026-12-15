@@ -11,6 +11,45 @@ from typing import Any, Generator
 import pymysql
 import pymysql.cursors
 
+SEED_CHANGES = [
+    (
+        101,
+        "CR-2026-101",
+        "Zero-Downtime Auth Token Rotation",
+        "Auth Service",
+        "Rahul",
+        "Production",
+        "High",
+        "2026-12-18 01:00 UTC",
+        "Revert JWT signing key alias and drain pods.",
+        "Approved",
+    ),
+    (
+        102,
+        "CR-2026-102",
+        "TLS 1.3 Gateway Policy Upgrade",
+        "API Gateway",
+        "Priya",
+        "Production",
+        "Medium",
+        "2026-12-19 03:00 UTC",
+        "Restore previous Nginx ingress TLS configmap.",
+        "Pending CAB",
+    ),
+    (
+        103,
+        "CR-2026-103",
+        "Read-Replica Failover Tuning",
+        "Database Cluster",
+        "Arjun",
+        "Staging",
+        "Low",
+        "2026-12-20 04:00 UTC",
+        "Reset replica lag threshold parameter group.",
+        "Pending CAB",
+    ),
+]
+
 
 def get_db_backend() -> str:
     """Return configured database backend ('mysql' or 'sqlite')."""
@@ -18,49 +57,58 @@ def get_db_backend() -> str:
 
 
 def _sqlite_path() -> str:
-    return os.environ.get("SQLITE_PATH", "students_test.db")
+    return os.environ.get("SQLITE_PATH", "cab_test.db")
 
 
 def init_sqlite_schema(conn: sqlite3.Connection) -> None:
-    """Initialize tables and default seed records in SQLite."""
+    """Initialize CAB tables and seed records in SQLite."""
     conn.execute("PRAGMA foreign_keys = ON;")
     conn.executescript(
         """
-        CREATE TABLE IF NOT EXISTS students (
+        CREATE TABLE IF NOT EXISTS change_requests (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            usn TEXT NOT NULL UNIQUE,
-            name TEXT NOT NULL,
-            department TEXT NOT NULL,
-            email TEXT NOT NULL UNIQUE,
+            cr_number TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            service_name TEXT NOT NULL,
+            owner TEXT NOT NULL,
+            environment TEXT NOT NULL,
+            risk_level TEXT NOT NULL,
+            release_window TEXT NOT NULL,
+            rollback_plan TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'Pending CAB',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
 
-        CREATE TABLE IF NOT EXISTS attendance (
+        CREATE TABLE IF NOT EXISTS cab_reviews (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            student_id INTEGER NOT NULL,
-            attendance_date TEXT NOT NULL,
-            status TEXT NOT NULL CHECK(status IN ('Present', 'Absent')),
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE(student_id, attendance_date),
-            FOREIGN KEY(student_id) REFERENCES students(id) ON DELETE CASCADE
+            change_id INTEGER NOT NULL,
+            reviewer TEXT NOT NULL,
+            decision TEXT NOT NULL,
+            comments TEXT,
+            reviewed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(change_id) REFERENCES change_requests(id) ON DELETE CASCADE
         );
         """
     )
-    cursor = conn.execute("SELECT COUNT(*) AS cnt FROM students")
+    cursor = conn.execute("SELECT COUNT(*) AS cnt FROM change_requests")
     if cursor.fetchone()["cnt"] == 0:
         conn.executemany(
-            "INSERT INTO students (id, usn, name, department, email) VALUES (?, ?, ?, ?, ?)",
-            [
-                (101, "1MS21CS101", "Rahul", "CSE", "rahul@college.edu"),
-                (102, "1MS21EC102", "Priya", "ECE", "priya@college.edu"),
-                (103, "1MS21IS103", "Arjun", "ISE", "arjun@college.edu"),
-            ],
+            """
+            INSERT INTO change_requests
+                (id, cr_number, title, service_name, owner, environment, risk_level, release_window, rollback_plan, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            SEED_CHANGES,
+        )
+        conn.execute(
+            "INSERT INTO cab_reviews (change_id, reviewer, decision, comments) VALUES (?, ?, ?, ?)",
+            (101, "CAB Chair", "Approved", "Rollback drill verified in staging."),
         )
     conn.commit()
 
 
 def _connect_mysql_with_retry(retries: int = 5, delay: float = 1.5) -> pymysql.Connection:
-    """Connect to MySQL with simple startup retry handling."""
+    """Connect to MySQL with startup retry handling."""
     last_error: Exception | None = None
     for _ in range(retries):
         try:
@@ -69,7 +117,7 @@ def _connect_mysql_with_retry(retries: int = 5, delay: float = 1.5) -> pymysql.C
                 port=int(os.environ.get("DB_PORT", "3306")),
                 user=os.environ.get("DB_USER", "root"),
                 password=os.environ.get("DB_PASSWORD", "rootpassword"),
-                database=os.environ.get("DB_NAME", "student_db"),
+                database=os.environ.get("DB_NAME", "cab_governance_db"),
                 cursorclass=pymysql.cursors.DictCursor,
                 autocommit=False,
             )
@@ -77,40 +125,6 @@ def _connect_mysql_with_retry(retries: int = 5, delay: float = 1.5) -> pymysql.C
             last_error = exc
             time.sleep(delay)
     raise RuntimeError(f"Unable to connect to MySQL database: {last_error}")
-
-
-def init_mysql_schema() -> None:
-    """Ensure MySQL tables exist when running outside Docker init."""
-    with get_db_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS students (
-                    id INT AUTO_INCREMENT PRIMARY KEY,
-                    usn VARCHAR(32) NOT NULL UNIQUE,
-                    name VARCHAR(120) NOT NULL,
-                    department VARCHAR(64) NOT NULL,
-                    email VARCHAR(160) NOT NULL UNIQUE,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-                """
-            )
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS attendance (
-                    id INT AUTO_INCREMENT PRIMARY KEY,
-                    student_id INT NOT NULL,
-                    attendance_date DATE NOT NULL,
-                    status ENUM('Present', 'Absent') NOT NULL,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    UNIQUE KEY unique_student_date (student_id, attendance_date),
-                    CONSTRAINT fk_attendance_student
-                        FOREIGN KEY (student_id) REFERENCES students(id)
-                        ON DELETE CASCADE
-                )
-                """
-            )
-        conn.commit()
 
 
 @contextmanager

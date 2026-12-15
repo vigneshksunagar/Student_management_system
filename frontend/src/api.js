@@ -13,23 +13,26 @@ async function request(path, options = {}) {
 }
 
 export const api = {
-  getStudents: () => request("/students"),
-  createStudent: (payload) =>
-    request("/students", { method: "POST", body: JSON.stringify(payload) }),
-  updateStudent: (id, payload) =>
-    request(`/students/${id}`, { method: "PUT", body: JSON.stringify(payload) }),
-  deleteStudent: (id) => request(`/students/${id}`, { method: "DELETE" }),
-  markAttendance: (payload) =>
-    request("/attendance", { method: "POST", body: JSON.stringify(payload) }),
-  getAttendance: (params = {}) => {
+  getChanges: (params = {}) => {
     const query = new URLSearchParams(
       Object.entries(params).filter(([, value]) => Boolean(value))
     ).toString();
-    const path = query ? `/attendance?${query}` : "/attendance";
+    const path = query ? `/changes?${query}` : "/changes";
     return request(path);
   },
-  getDashboard: (date) => {
-    const path = date ? `/dashboard?date=${encodeURIComponent(date)}` : "/dashboard";
+  createChange: (payload) =>
+    request("/changes", { method: "POST", body: JSON.stringify(payload) }),
+  updateChange: (id, payload) =>
+    request(`/changes/${id}`, { method: "PUT", body: JSON.stringify(payload) }),
+  deleteChange: (id) => request(`/changes/${id}`, { method: "DELETE" }),
+  reviewChange: (id, payload) =>
+    request(`/changes/${id}/review`, { method: "POST", body: JSON.stringify(payload) }),
+  getReviews: (params = {}) => {
+    const query = new URLSearchParams(
+      Object.entries(params).filter(([, value]) => Boolean(value))
+    ).toString();
+    const path = query ? `/reviews?${query}` : "/reviews";
     return request(path);
-  }
+  },
+  getDashboard: () => request("/dashboard")
 };

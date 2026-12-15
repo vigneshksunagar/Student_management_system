@@ -2,25 +2,25 @@ import React from "react";
 
 const CARDS = [
   {
-    key: "total_students",
-    label: "Total Students",
+    key: "total_changes",
+    label: "Total Change Requests",
     accent: "border-l-indigo-600 text-indigo-700"
   },
   {
-    key: "present_today",
-    label: "Present Today",
+    key: "pending_cab",
+    label: "Pending CAB Review",
+    accent: "border-l-amber-500 text-amber-700"
+  },
+  {
+    key: "approved_changes",
+    label: "Approved / Ready",
     accent: "border-l-emerald-600 text-emerald-700"
   },
   {
-    key: "absent_today",
-    label: "Absent Today",
-    accent: "border-l-rose-600 text-rose-700"
-  },
-  {
-    key: "overall_attendance_percentage",
-    label: "Overall Attendance",
+    key: "approval_rate",
+    label: "CAB Approval Rate",
     suffix: "%",
-    accent: "border-l-amber-500 text-amber-700"
+    accent: "border-l-sky-600 text-sky-700"
   }
 ];
 

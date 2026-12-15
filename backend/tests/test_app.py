@@ -1,4 +1,4 @@
-"""Automated pytest suite for the Student and Attendance Management API."""
+"""Automated pytest suite for the CAB & Release Governance API."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from app import create_app
 @pytest.fixture()
 def client(tmp_path: Path):
     """Create a Flask test client backed by an isolated temporary SQLite database."""
-    db_file = tmp_path / "test_students.db"
+    db_file = tmp_path / "test_cab.db"
     os.environ["DB_BACKEND"] = "sqlite"
     os.environ["SQLITE_PATH"] = str(db_file)
     app = create_app()
@@ -30,152 +30,151 @@ def test_health_endpoint(client):
     assert res.status_code == 200
     payload = res.get_json()
     assert payload["status"] == "healthy"
-    assert payload["database"] == "sqlite"
+    assert payload["service"] == "cab-governance-api"
 
 
-def test_list_seeded_students(client):
-    res = client.get("/api/students")
+def test_list_seeded_changes_and_filters(client):
+    res = client.get("/api/changes")
     assert res.status_code == 200
     payload = res.get_json()
     assert payload["count"] == 3
-    names = [s["name"] for s in payload["students"]]
-    assert names == ["Rahul", "Priya", "Arjun"]
+    cr_numbers = [c["cr_number"] for c in payload["changes"]]
+    assert cr_numbers == ["CR-2026-101", "CR-2026-102", "CR-2026-103"]
+    # High + Production => risk_score 90
+    assert payload["changes"][0]["risk_score"] == 90
+
+    pending_res = client.get("/api/changes?status=Pending+CAB&risk_level=Medium")
+    assert pending_res.status_code == 200
+    assert pending_res.get_json()["count"] == 1
 
 
-def test_student_crud_lifecycle(client):
-    # Create Ajay
+def test_change_request_crud_lifecycle(client):
     create_res = client.post(
-        "/api/students",
+        "/api/changes",
         json={
-            "usn": "1MS21CS104",
-            "name": "Ajay",
-            "department": "CSE",
-            "email": "ajay@college.edu",
+            "cr_number": "CR-2026-104",
+            "title": "Blue-Green Billing Deployment",
+            "service_name": "Billing Service",
+            "owner": "Ajay",
+            "environment": "Production",
+            "risk_level": "Medium",
+            "release_window": "2026-12-22 02:00 UTC",
+            "rollback_plan": "Switch ALB target group back to blue fleet.",
         },
     )
     assert create_res.status_code == 201
     created = create_res.get_json()
-    student_id = created["id"]
-    assert created["name"] == "Ajay"
-    assert created["department"] == "CSE"
+    change_id = created["id"]
+    assert created["status"] == "Pending CAB"
+    assert created["risk_score"] == 60
 
-    # Duplicate USN returns 409
+    # Duplicate CR number returns 409
     dup_res = client.post(
-        "/api/students",
+        "/api/changes",
         json={
-            "usn": "1MS21CS104",
-            "name": "Ajay Clone",
-            "department": "ECE",
-            "email": "ajay2@college.edu",
+            "cr_number": "CR-2026-104",
+            "title": "Duplicate",
+            "service_name": "Billing Service",
+            "owner": "Ajay",
+            "environment": "Staging",
+            "risk_level": "Low",
+            "release_window": "2026-12-22 03:00 UTC",
+            "rollback_plan": "Revert.",
         },
     )
     assert dup_res.status_code == 409
 
-    # Update department
+    # Update risk level and release window
     update_res = client.put(
-        f"/api/students/{student_id}",
-        json={"department": "AI&ML"},
+        f"/api/changes/{change_id}",
+        json={"risk_level": "High", "release_window": "2026-12-23 01:00 UTC"},
     )
     assert update_res.status_code == 200
-    assert update_res.get_json()["department"] == "AI&ML"
+    assert update_res.get_json()["risk_score"] == 90
 
-    # Fetch single student
-    get_res = client.get(f"/api/students/{student_id}")
-    assert get_res.status_code == 200
-    assert get_res.get_json()["usn"] == "1MS21CS104"
+    # Fetch detail with reviews
+    detail_res = client.get(f"/api/changes/{change_id}")
+    assert detail_res.status_code == 200
+    assert detail_res.get_json()["reviews"] == []
 
-    # Delete student
-    del_res = client.delete(f"/api/students/{student_id}")
+    # Delete CR
+    del_res = client.delete(f"/api/changes/{change_id}")
     assert del_res.status_code == 200
-
-    missing_res = client.get(f"/api/students/{student_id}")
-    assert missing_res.status_code == 404
+    assert client.get(f"/api/changes/{change_id}").status_code == 404
 
 
-def test_student_validation_errors(client):
-    bad_payload = client.post(
-        "/api/students",
-        json={"usn": "1MS21CS999", "name": "Invalid", "department": "CSE", "email": "not-an-email"},
+def test_cab_governance_approval_and_release_policy(client):
+    # CR 102 is Pending CAB (Medium) -> cannot be Released without CAB approval
+    blocked_res = client.post(
+        "/api/changes/102/review",
+        json={"reviewer": "Release Lead", "decision": "Released", "comments": "Skip CAB"},
     )
-    assert bad_payload.status_code == 400
+    assert blocked_res.status_code == 409
 
-    missing_field = client.post(
-        "/api/students",
-        json={"usn": "1MS21CS999", "name": "Missing"},
+    # Approve CR 102
+    approve_res = client.post(
+        "/api/changes/102/review",
+        json={"reviewer": "SecOps Lead", "decision": "Approved", "comments": "TLS ciphers verified."},
     )
-    assert missing_field.status_code == 400
+    assert approve_res.status_code == 200
+    assert approve_res.get_json()["change"]["status"] == "Approved"
 
-
-def test_attendance_marking_and_percentage(client):
-    # Mark Rahul (id=101) Present on day 1, Absent on day 2
-    res1 = client.post(
-        "/api/attendance",
-        json={"student_id": 101, "date": "2026-12-10", "status": "Present"},
+    # Now Released succeeds
+    release_res = client.post(
+        "/api/changes/102/review",
+        json={"reviewer": "Release Manager", "decision": "Released", "comments": "Deployed cleanly."},
     )
-    assert res1.status_code == 200
-    assert res1.get_json()["student"]["attendance_percentage"] == 100.0
+    assert release_res.status_code == 200
+    assert release_res.get_json()["change"]["status"] == "Released"
 
-    res2 = client.post(
-        "/api/attendance",
-        json={"student_id": 101, "date": "2026-12-11", "status": "Absent"},
-    )
-    assert res2.status_code == 200
-    student_stats = res2.get_json()["student"]
-    assert student_stats["total_classes"] == 2
-    assert student_stats["present_classes"] == 1
-    assert student_stats["absent_classes"] == 1
-    assert student_stats["attendance_percentage"] == 50.0
-
-    # Upsert day 2 from Absent -> Present
-    res3 = client.post(
-        "/api/attendance",
-        json={"student_id": 101, "date": "2026-12-11", "status": "Present"},
-    )
-    assert res3.status_code == 200
-    assert res3.get_json()["student"]["attendance_percentage"] == 100.0
-
-    # Filter attendance records
-    list_res = client.get("/api/attendance?student_id=101")
-    assert list_res.status_code == 200
-    assert len(list_res.get_json()["records"]) == 2
+    # Check audit log
+    reviews_res = client.get("/api/reviews?change_id=102")
+    assert reviews_res.status_code == 200
+    assert len(reviews_res.get_json()["records"]) == 2
 
 
-def test_dashboard_summary(client):
-    client.post("/api/attendance", json={"student_id": 101, "date": "2026-12-13", "status": "Present"})
-    client.post("/api/attendance", json={"student_id": 102, "date": "2026-12-13", "status": "Absent"})
-
-    dash_res = client.get("/api/dashboard?date=2026-12-13")
-    assert dash_res.status_code == 200
-    dash = dash_res.get_json()
-    assert dash["total_students"] == 3
-    assert dash["present_today"] == 1
-    assert dash["absent_today"] == 1
-    assert dash["unmarked_today"] == 1
-    assert dash["overall_attendance_percentage"] == 50.0
-
-
-def test_not_found_and_attendance_validation(client):
-    assert client.put("/api/students/9999", json={"department": "CSE"}).status_code == 404
-    assert client.delete("/api/students/9999").status_code == 404
+def test_validation_and_not_found_errors(client):
+    assert client.post("/api/changes", json={"cr_number": "CR-1"}).status_code == 400
     assert (
         client.post(
-            "/api/attendance",
-            json={"student_id": 9999, "date": "2026-12-13", "status": "Present"},
+            "/api/changes",
+            json={
+                "cr_number": "CR-2026-999",
+                "title": "Bad Env",
+                "service_name": "Core",
+                "owner": "Alex",
+                "environment": "InvalidEnv",
+                "risk_level": "Low",
+                "release_window": "2026-12-25 00:00 UTC",
+                "rollback_plan": "Undo",
+            },
+        ).status_code
+        == 400
+    )
+    assert client.put("/api/changes/9999", json={"owner": "Nobody"}).status_code == 404
+    assert client.delete("/api/changes/9999").status_code == 404
+    assert (
+        client.post(
+            "/api/changes/101/review",
+            json={"reviewer": "Chair", "decision": "InvalidDecision"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/changes/9999/review",
+            json={"reviewer": "Chair", "decision": "Approved"},
         ).status_code
         == 404
     )
-    assert (
-        client.post(
-            "/api/attendance",
-            json={"student_id": 101, "date": "bad-date", "status": "Present"},
-        ).status_code
-        == 400
-    )
-    assert (
-        client.post(
-            "/api/attendance",
-            json={"student_id": 101, "date": "2026-12-13", "status": "Late"},
-        ).status_code
-        == 400
-    )
 
+
+def test_dashboard_summary(client):
+    dash_res = client.get("/api/dashboard")
+    assert dash_res.status_code == 200
+    dash = dash_res.get_json()
+    assert dash["total_changes"] == 3
+    assert dash["pending_cab"] == 2
+    assert dash["approved_changes"] == 1
+    assert dash["high_risk_changes"] == 1
+    assert dash["approval_rate"] == 33.33

@@ -28,8 +28,8 @@ pipeline {
     }
 
     environment {
-        BACKEND_IMAGE        = "${params.DOCKERHUB_USER}/student-mgmt-backend"
-        FRONTEND_IMAGE       = "${params.DOCKERHUB_USER}/student-mgmt-frontend"
+        BACKEND_IMAGE        = "${params.DOCKERHUB_USER}/cab-governance-backend"
+        FRONTEND_IMAGE       = "${params.DOCKERHUB_USER}/cab-governance-frontend"
         IMAGE_TAG            = "${env.BUILD_NUMBER}"
         TEST_API_PORT        = "5055"
         COMPOSE_PROJECT_NAME = "stu_mgt_devop"
@@ -117,7 +117,7 @@ pipeline {
                                 Start-Sleep -Seconds 5
                                 $pair = "$($env:SONAR_TOKEN):"
                                 $b64 = [Convert]::ToBase64String([System.Text.Encoding]::ASCII.GetBytes($pair))
-                                $qg = Invoke-RestMethod -Uri "http://localhost:9000/api/qualitygates/project_status?projectKey=student-management-system" -Headers @{Authorization="Basic $b64"}
+                                $qg = Invoke-RestMethod -Uri "http://localhost:9000/api/qualitygates/project_status?projectKey=cab-governance-system" -Headers @{Authorization="Basic $b64"}
                                 Write-Host "SonarQube Quality Gate: $($qg.projectStatus.status)"
                                 if ($qg.projectStatus.status -ne 'OK') {
                                     throw "SonarQube Quality Gate failed: $($qg.projectStatus.status)"
@@ -151,7 +151,7 @@ pipeline {
                                 sleep 1
                             done
 
-                            npx --yes newman run postman/student-api-tests.json \
+                            npx --yes newman run postman/cab-api-tests.json \
                                 --env-var "baseUrl=http://127.0.0.1:${TEST_API_PORT}" \
                                 --reporters cli,junit \
                                 --reporter-junit-export postman/newman-report.xml
@@ -175,7 +175,7 @@ pipeline {
                                 }
                                 if (-not $healthy) { throw 'Test API failed to start' }
 
-                                npx --yes newman run postman/student-api-tests.json `
+                                npx --yes newman run postman/cab-api-tests.json `
                                     --env-var "baseUrl=http://127.0.0.1:$($env:TEST_API_PORT)" `
                                     --reporters cli,junit `
                                     --reporter-junit-export postman/newman-report.xml

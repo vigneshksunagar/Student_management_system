@@ -3,11 +3,11 @@ name: stu_mgt_devop
 services:
   mysql:
     image: mysql:8.0
-    container_name: sms-mysql
+    container_name: cab-mysql
     restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
-      MYSQL_DATABASE: ${MYSQL_DATABASE:-student_db}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-cab_governance_db}
     ports:
       - "${MYSQL_HOST_PORT:-3307}:3306"
     volumes:
@@ -24,8 +24,8 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    image: ${DOCKERHUB_USER:-local}/student-mgmt-backend:${IMAGE_TAG:-latest}
-    container_name: sms-backend
+    image: ${DOCKERHUB_USER:-vksss}/cab-governance-backend:${IMAGE_TAG:-latest}
+    container_name: cab-backend
     restart: unless-stopped
     depends_on:
       mysql:
@@ -36,7 +36,7 @@ services:
       DB_PORT: 3306
       DB_USER: root
       DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
-      DB_NAME: ${MYSQL_DATABASE:-student_db}
+      DB_NAME: ${MYSQL_DATABASE:-cab_governance_db}
       PORT: 5000
     ports:
       - "5000:5000"
@@ -50,8 +50,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    image: ${DOCKERHUB_USER:-local}/student-mgmt-frontend:${IMAGE_TAG:-latest}
-    container_name: sms-frontend
+    image: ${DOCKERHUB_USER:-vksss}/cab-governance-frontend:${IMAGE_TAG:-latest}
+    container_name: cab-frontend
     restart: unless-stopped
     depends_on:
       backend:

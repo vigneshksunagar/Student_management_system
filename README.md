@@ -1,27 +1,22 @@
-# Student & Attendance Management System — Two-Stage CI/CD DevOps Pipeline
+# Change Advisory Board & Release Governance System — Automated CI/CD Pipeline
 
-**Title:** Design and Implementation of an Automated Two-Stage CI/CD Pipeline for a Student and Attendance Management System Using Jenkins and Docker.
+**Title:** Design and Implementation of an Automated CI/CD Pipeline for a Change Advisory Board & Release Governance System Using Jenkins and Docker.
 
 ## Architecture Overview
 
 ### Application Stack
 - **Frontend:** React + Tailwind CSS (served via Nginx in Docker, proxies `/api` to backend)
-- **Backend:** Python Flask REST API (Student CRUD, Daily Attendance Marking, Attendance Percentage Calculation, Dashboard Summary)
-- **Database:** MySQL 8.0 with persistent Docker volume (`mysql_data`) and initial seed records (`database/init.sql`)
+- **Backend:** Python Flask REST API (Change Request CRUD, Risk Scoring, CAB Approval & Release Policy Gate, Audit Log, Governance Dashboard)
+- **Database:** MySQL 8.0 (`cab_governance_db`) with persistent Docker volume (`mysql_data`) and seed Change Requests (`database/init.sql`)
 
-### DevOps Stack (Two-Stage Pipeline)
-- **Stage 1 — Continuous Integration (CI):**
-  1. **GitHub:** Source control & webhook/polling trigger
-  2. **Jenkins:** Automated pipeline orchestration
-  3. **Python / Pytest:** Backend unit/API tests + XML coverage report
-  4. **Vite / React Build:** Frontend production bundle verification
-  5. **SonarQube:** Static code analysis & Quality Gate enforcement
-  6. **Postman / Newman:** Automated REST API integration tests
-- **Stage 2 — Continuous Deployment (CD):**
-  1. **Docker:** Multi-container image builds (`backend`, `frontend`)
-  2. **Docker Hub:** Versioned image registry push
-  3. **Docker Compose:** Orchestrated deployment (`mysql`, `backend`, `frontend`)
-  4. **Health Verification:** Live endpoint checks on `:5000/api/health` and `:3000`
+### DevOps Stack (5-Stage CI/CD Pipeline)
+- **Continuous Integration (CI):**
+  1. **`CI: Checkout, Test & Build`** — GitHub checkout, Python `pytest` + coverage XML, React Vite build
+  2. **`CI: Code Quality (SonarQube)`** — Static code analysis & Quality Gate (`cab-governance-system`)
+  3. **`CI: API Testing (Newman)`** — Automated Postman/Newman REST API tests (`postman/cab-api-tests.json`)
+- **Continuous Deployment (CD):**
+  4. **`CD: Docker Build & Push`** — Builds & pushes `vksss/cab-governance-backend` and `vksss/cab-governance-frontend` to Docker Hub
+  5. **`CD: Deploy & Verify`** — Deploys `mysql`, `backend`, and `frontend` via Docker Compose and verifies live health checks
 
 ---
 
@@ -32,10 +27,10 @@ stu_mgt_devop/
 ├── frontend/
 │   ├── src/
 │   │   ├── components/
-│   │   │   ├── AttendanceHistory.jsx
-│   │   │   ├── DashboardStats.jsx
-│   │   │   ├── StudentForm.jsx
-│   │   │   └── StudentTable.jsx
+│   │   │   ├── AuditLog.jsx
+│   │   │   ├── ChangeRequestForm.jsx
+│   │   │   ├── ChangeRequestTable.jsx
+│   │   │   └── DashboardStats.jsx
 │   │   ├── api.js
 │   │   ├── App.jsx
 │   │   └── index.css
@@ -52,7 +47,7 @@ stu_mgt_devop/
 ├── database/
 │   └── init.sql
 ├── postman/
-│   └── student-api-tests.json
+│   └── cab-api-tests.json
 ├── docker-compose.yml
 ├── docker-compose.devops.yml
 ├── Jenkinsfile
@@ -65,54 +60,35 @@ stu_mgt_devop/
 ## Quick Start
 
 ### 1. Run Full Application with Docker Compose
-```bash
+```powershell
 docker compose up -d --build
 ```
-- **Frontend UI:** http://localhost:3000
-- **Backend API:** http://localhost:5000/api/health
-- **MySQL:** `localhost:3306` (`student_db`)
+- **Frontend UI:** `http://localhost:3000`
+- **Backend API:** `http://localhost:5000/api/health`
+- **MySQL:** `localhost:3307` (`cab_governance_db`)
 
 ### 2. Run Backend Tests Locally (Pytest)
-```bash
-cd backend
-python -m venv .venv
-# Windows: .venv\Scripts\activate  |  Linux/Mac: source .venv/bin/activate
-pip install -r requirements.txt
-set DB_BACKEND=sqlite
-pytest -v --cov=.
+```powershell
+$env:DB_BACKEND='sqlite'
+backend\.venv\Scripts\python.exe -m pytest backend\tests -p no:cacheprovider -v --cov=backend
 ```
 
 ### 3. Run Postman / Newman API Tests Locally
-With the backend running on `http://localhost:5000`:
-```bash
-npx newman run postman/student-api-tests.json --env-var baseUrl=http://localhost:5000
+```powershell
+npx newman run postman/cab-api-tests.json --env-var baseUrl=http://localhost:3000
 ```
 
-### 4. Start Local Jenkins + SonarQube (Optional Lab Setup)
-```bash
-docker compose -f docker-compose.devops.yml up -d
-```
-- **Jenkins:** http://localhost:8080
-- **SonarQube:** http://localhost:9000 (default login: `admin` / `admin`)
-
-Configure in Jenkins:
-1. **Credentials (`Manage Jenkins -> Credentials`):**
-   - `dockerhub-credentials` (Username with password for Docker Hub)
-   - `mysql-root-password` (Secret text, e.g., `rootpassword`)
-2. **Tools & System:**
-   - Install `SonarScanner` under Global Tool Configuration (named `SonarScanner`)
-   - Configure SonarQube Server under `Configure System` (named `SonarQube`)
-3. **Pipeline Job:**
-   - Point to your GitHub repository & `Jenkinsfile`
-   - Enable GitHub webhook or Poll SCM (`* * * * *`) for automatic triggers on push.
+### 4. SonarQube & Jenkins
+- **SonarQube:** `docker compose -f docker-compose.devops.yml up -d sonarqube` → `http://localhost:9000`
+- **Jenkins:** `http://localhost:8010` (uses `sonarqube-token` and `dockerhub-credentials`)
 
 ---
 
-## Live Demonstration Flow (12–15 Minutes)
-1. **Working App:** Open `http://localhost:3000`, add **Ajay**, mark attendance, update department, delete a sample record.
-2. **GitHub:** Show repo structure (`frontend/`, `backend/`, `database/`, `Jenkinsfile`, `docker-compose.yml`).
-3. **Code Change & Auto-Trigger:** Update `Student Management System` to `Student Management System - Version 2` in `frontend/src/App.jsx`, commit & push to `main`. Show Jenkins automatically running Stage 1 (CI) and Stage 2 (CD).
-4. **SonarQube:** Show bugs, vulnerabilities, code smells, coverage, and Quality Gate status.
-5. **Postman & Newman:** Show `POST /api/students`, `GET /api/students`, `PUT /api/students/101`, `DELETE /api/students/101` in Postman and the Newman CLI test output inside Jenkins.
-6. **Docker & Docker Hub:** Run `docker ps` showing `sms-frontend`, `sms-backend`, and `sms-mysql`, plus pushed tags on Docker Hub.
-7. **Final Verification:** Refresh `http://localhost:3000` to confirm `Student Management System - Version 2` is live.
+## Live Demonstration Flow
+1. **Working App (`http://localhost:3000`):** Submit a new Change Request (`CR-2026-104`), observe computed risk score, test the CAB gate (Approve/Reject/Release), and view the MySQL Audit Log.
+2. **GitHub:** Show `frontend/`, `backend/`, `database/init.sql`, `postman/cab-api-tests.json`, `docker-compose.yml`, and `Jenkinsfile`.
+3. **Code Change & Auto-Trigger:** Update the heading in `frontend/src/App.jsx` to `Change Advisory Board & Release Governance System - Version 2`, push to `main`, and watch Jenkins execute all 5 CI/CD stages.
+4. **SonarQube (`http://localhost:9000`):** Show 0 bugs, 0 vulnerabilities, 0 code smells, coverage, and Quality Gate `OK`.
+5. **Postman / Newman:** Demonstrate `/api/changes`, `/api/changes/<id>/review`, `/api/dashboard`, and Newman report in Jenkins.
+6. **Docker & Docker Hub:** Show `cab-frontend`, `cab-backend`, `cab-mysql` running (`docker ps`) and pushed images on Docker Hub (`vksss/cab-governance-backend`, `vksss/cab-governance-frontend`).
+7. **Final Verification:** Refresh `http://localhost:3000` to show Version 2 live.

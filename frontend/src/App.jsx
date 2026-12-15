@@ -1,70 +1,57 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
-import AttendanceHistory from "./components/AttendanceHistory";
+import AuditLog from "./components/AuditLog";
+import ChangeRequestForm from "./components/ChangeRequestForm";
+import ChangeRequestTable from "./components/ChangeRequestTable";
 import DashboardStats from "./components/DashboardStats";
-import StudentForm from "./components/StudentForm";
-import StudentTable from "./components/StudentTable";
-
-function todayIso() {
-  return new Date().toISOString().slice(0, 10);
-}
 
 export default function App() {
-  const [students, setStudents] = useState([]);
+  const [changes, setChanges] = useState([]);
   const [dashboard, setDashboard] = useState({
-    total_students: 0,
-    present_today: 0,
-    absent_today: 0,
-    overall_attendance_percentage: 0
+    total_changes: 0,
+    pending_cab: 0,
+    approved_changes: 0,
+    high_risk_changes: 0,
+    approval_rate: 0
   });
-  const [todayRecords, setTodayRecords] = useState([]);
-  const [historyRecords, setHistoryRecords] = useState([]);
-  const [selectedDate, setSelectedDate] = useState(todayIso());
-  const [filterStudentId, setFilterStudentId] = useState("");
-  const [editingStudent, setEditingStudent] = useState(null);
+  const [reviews, setReviews] = useState([]);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [filterChangeId, setFilterChangeId] = useState("");
+  const [reviewerName, setReviewerName] = useState("CAB Chair");
+  const [editingChange, setEditingChange] = useState(null);
   const [saving, setSaving] = useState(false);
   const [banner, setBanner] = useState(null);
 
   const loadData = useCallback(async () => {
     try {
-      const [studentsRes, dashRes, dayAttRes, histAttRes] = await Promise.all([
-        api.getStudents(),
-        api.getDashboard(selectedDate),
-        api.getAttendance({ date: selectedDate }),
-        api.getAttendance({ student_id: filterStudentId || undefined })
+      const [changesRes, dashRes, reviewsRes] = await Promise.all([
+        api.getChanges({ status: statusFilter || undefined }),
+        api.getDashboard(),
+        api.getReviews({ change_id: filterChangeId || undefined })
       ]);
-      setStudents(studentsRes.students || []);
+      setChanges(changesRes.changes || []);
       setDashboard(dashRes);
-      setTodayRecords(dayAttRes.records || []);
-      setHistoryRecords(histAttRes.records || []);
+      setReviews(reviewsRes.records || []);
     } catch (err) {
       setBanner({ type: "error", text: err.message });
     }
-  }, [selectedDate, filterStudentId]);
+  }, [statusFilter, filterChangeId]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  const attendanceByStudent = useMemo(() => {
-    const map = {};
-    for (const rec of todayRecords) {
-      map[rec.student_id] = rec.status;
-    }
-    return map;
-  }, [todayRecords]);
-
-  const handleSaveStudent = async (form) => {
+  const handleSaveChange = async (form) => {
     setSaving(true);
     setBanner(null);
     try {
-      if (editingStudent) {
-        await api.updateStudent(editingStudent.id, form);
-        setBanner({ type: "success", text: `Updated ${form.name} successfully.` });
-        setEditingStudent(null);
+      if (editingChange) {
+        await api.updateChange(editingChange.id, form);
+        setBanner({ type: "success", text: `Updated ${form.cr_number} successfully.` });
+        setEditingChange(null);
       } else {
-        await api.createStudent(form);
-        setBanner({ type: "success", text: `Added ${form.name} successfully.` });
+        await api.createChange(form);
+        setBanner({ type: "success", text: `Submitted ${form.cr_number} for CAB review.` });
       }
       await loadData();
       return true;
@@ -76,29 +63,29 @@ export default function App() {
     }
   };
 
-  const handleDeleteStudent = async (id, name) => {
+  const handleDeleteChange = async (id, crNumber) => {
     setBanner(null);
     try {
-      await api.deleteStudent(id);
-      if (editingStudent?.id === id) {
-        setEditingStudent(null);
+      await api.deleteChange(id);
+      if (editingChange?.id === id) {
+        setEditingChange(null);
       }
-      setBanner({ type: "success", text: `Deleted ${name} (#${id}).` });
+      setBanner({ type: "success", text: `Deleted ${crNumber}.` });
       await loadData();
     } catch (err) {
       setBanner({ type: "error", text: err.message });
     }
   };
 
-  const handleMarkAttendance = async (studentId, status) => {
+  const handleDecision = async (changeId, decision) => {
     setBanner(null);
     try {
-      await api.markAttendance({
-        student_id: studentId,
-        date: selectedDate,
-        status
+      const res = await api.reviewChange(changeId, {
+        reviewer: reviewerName.trim() || "CAB Chair",
+        decision,
+        comments: `CAB gate action: ${decision}`
       });
-      setBanner({ type: "success", text: `Marked student #${studentId} as ${status}.` });
+      setBanner({ type: "success", text: res.message });
       await loadData();
     } catch (err) {
       setBanner({ type: "error", text: err.message });
@@ -111,14 +98,14 @@ export default function App() {
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              Student Management System
+              Change Advisory Board &amp; Release Governance System
             </h1>
             <p className="text-sm text-slate-500">
               React + Tailwind CSS &middot; Flask REST API &middot; MySQL &middot; Jenkins &amp; Docker CI/CD
             </p>
           </div>
           <span className="inline-flex w-fit items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
-            Two-Stage DevOps Pipeline Ready
+            High-Risk CRs: {dashboard.high_risk_changes ?? 0} &middot; Automated CI/CD Active
           </span>
         </div>
       </header>
@@ -145,28 +132,29 @@ export default function App() {
 
         <DashboardStats stats={dashboard} />
 
-        <StudentForm
-          editingStudent={editingStudent}
-          onSave={handleSaveStudent}
-          onCancelEdit={() => setEditingStudent(null)}
+        <ChangeRequestForm
+          editingChange={editingChange}
+          onSave={handleSaveChange}
+          onCancelEdit={() => setEditingChange(null)}
           saving={saving}
         />
 
-        <StudentTable
-          students={students}
-          attendanceByStudent={attendanceByStudent}
-          selectedDate={selectedDate}
-          onDateChange={setSelectedDate}
-          onMarkAttendance={handleMarkAttendance}
-          onEdit={setEditingStudent}
-          onDelete={handleDeleteStudent}
+        <ChangeRequestTable
+          changes={changes}
+          statusFilter={statusFilter}
+          onStatusFilterChange={setStatusFilter}
+          reviewerName={reviewerName}
+          onReviewerNameChange={setReviewerName}
+          onDecision={handleDecision}
+          onEdit={setEditingChange}
+          onDelete={handleDeleteChange}
         />
 
-        <AttendanceHistory
-          records={historyRecords}
-          students={students}
-          filterStudentId={filterStudentId}
-          onFilterChange={setFilterStudentId}
+        <AuditLog
+          records={reviews}
+          changes={changes}
+          filterChangeId={filterChangeId}
+          onFilterChange={setFilterChangeId}
         />
       </main>
     </div>

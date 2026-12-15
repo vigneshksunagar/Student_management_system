@@ -1,8 +1,8 @@
 {
   "info": {
-    "name": "Student Management System API Tests",
-    "_postman_id": "a7b8c9d0-1234-4567-89ab-cdef01234567",
-    "description": "Automated Postman/Newman API verification suite covering Health, Student CRUD, Attendance, and Dashboard endpoints.",
+    "name": "CAB & Release Governance API Tests",
+    "_postman_id": "b8c9d0e1-2345-6789-abcd-ef0123456789",
+    "description": "Automated Postman/Newman API verification suite covering Health, Change Request CRUD, CAB Governance Approval Policy, Audit Log, and Dashboard.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -11,7 +11,7 @@
       "value": "http://localhost:5000"
     },
     {
-      "key": "createdStudentId",
+      "key": "createdChangeId",
       "value": ""
     }
   ],
@@ -27,9 +27,10 @@
               "pm.test('Status code is 200', function () {",
               "    pm.response.to.have.status(200);",
               "});",
-              "pm.test('API reports healthy', function () {",
+              "pm.test('CAB API reports healthy', function () {",
               "    const json = pm.response.json();",
               "    pm.expect(json.status).to.eql('healthy');",
+              "    pm.expect(json.service).to.eql('cab-governance-api');",
               "});"
             ]
           }
@@ -42,7 +43,7 @@
       }
     },
     {
-      "name": "2. GET All Students",
+      "name": "2. GET All Change Requests",
       "event": [
         {
           "listen": "test",
@@ -52,9 +53,9 @@
               "pm.test('Status code is 200', function () {",
               "    pm.response.to.have.status(200);",
               "});",
-              "pm.test('Returns students array', function () {",
+              "pm.test('Returns changes array', function () {",
               "    const json = pm.response.json();",
-              "    pm.expect(json.students).to.be.an('array');",
+              "    pm.expect(json.changes).to.be.an('array');",
               "});"
             ]
           }
@@ -63,11 +64,11 @@
       "request": {
         "method": "GET",
         "header": [],
-        "url": "{{baseUrl}}/api/students"
+        "url": "{{baseUrl}}/api/changes"
       }
     },
     {
-      "name": "3. POST Add Student (Ajay)",
+      "name": "3. POST Submit Change Request",
       "event": [
         {
           "listen": "test",
@@ -77,11 +78,11 @@
               "pm.test('Status code is 201 Created', function () {",
               "    pm.response.to.have.status(201);",
               "});",
-              "pm.test('Student created with correct details', function () {",
+              "pm.test('CR created with Pending CAB status', function () {",
               "    const json = pm.response.json();",
-              "    pm.expect(json.name).to.eql('Ajay');",
-              "    pm.expect(json.department).to.eql('CSE');",
-              "    pm.collectionVariables.set('createdStudentId', json.id);",
+              "    pm.expect(json.cr_number).to.eql('CR-2026-999');",
+              "    pm.expect(json.status).to.eql('Pending CAB');",
+              "    pm.collectionVariables.set('createdChangeId', json.id);",
               "});"
             ]
           }
@@ -97,13 +98,13 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"usn\": \"1MS21CS999\",\n  \"name\": \"Ajay\",\n  \"department\": \"CSE\",\n  \"email\": \"ajay.newman@college.edu\"\n}"
+          "raw": "{\n  \"cr_number\": \"CR-2026-999\",\n  \"title\": \"Blue-Green Checkout Release\",\n  \"service_name\": \"Checkout Service\",\n  \"owner\": \"Ajay\",\n  \"environment\": \"Production\",\n  \"risk_level\": \"Medium\",\n  \"release_window\": \"2026-12-22 02:00 UTC\",\n  \"rollback_plan\": \"Switch ingress target back to blue deployment.\"\n}"
         },
-        "url": "{{baseUrl}}/api/students"
+        "url": "{{baseUrl}}/api/changes"
       }
     },
     {
-      "name": "4. PUT Update Student Department",
+      "name": "4. PUT Update Change Request",
       "event": [
         {
           "listen": "test",
@@ -113,9 +114,10 @@
               "pm.test('Status code is 200', function () {",
               "    pm.response.to.have.status(200);",
               "});",
-              "pm.test('Department updated to AI&ML', function () {",
+              "pm.test('Risk level updated to High (score 90)', function () {",
               "    const json = pm.response.json();",
-              "    pm.expect(json.department).to.eql('AI&ML');",
+              "    pm.expect(json.risk_level).to.eql('High');",
+              "    pm.expect(json.risk_score).to.eql(90);",
               "});"
             ]
           }
@@ -131,13 +133,13 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"department\": \"AI&ML\"\n}"
+          "raw": "{\n  \"risk_level\": \"High\"\n}"
         },
-        "url": "{{baseUrl}}/api/students/{{createdStudentId}}"
+        "url": "{{baseUrl}}/api/changes/{{createdChangeId}}"
       }
     },
     {
-      "name": "5. POST Mark Attendance",
+      "name": "5. POST CAB Approve Change Request",
       "event": [
         {
           "listen": "test",
@@ -147,9 +149,9 @@
               "pm.test('Status code is 200', function () {",
               "    pm.response.to.have.status(200);",
               "});",
-              "pm.test('Attendance percentage calculated', function () {",
+              "pm.test('Status updated to Approved', function () {",
               "    const json = pm.response.json();",
-              "    pm.expect(json.student.attendance_percentage).to.eql(100);",
+              "    pm.expect(json.change.status).to.eql('Approved');",
               "});"
             ]
           }
@@ -165,9 +167,9 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"student_id\": {{createdStudentId}},\n  \"date\": \"2026-12-13\",\n  \"status\": \"Present\"\n}"
+          "raw": "{\n  \"reviewer\": \"CAB Chair\",\n  \"decision\": \"Approved\",\n  \"comments\": \"Rollback verified in staging.\"\n}"
         },
-        "url": "{{baseUrl}}/api/attendance"
+        "url": "{{baseUrl}}/api/changes/{{createdChangeId}}/review"
       }
     },
     {
@@ -181,9 +183,10 @@
               "pm.test('Status code is 200', function () {",
               "    pm.response.to.have.status(200);",
               "});",
-              "pm.test('Dashboard includes total_students', function () {",
+              "pm.test('Dashboard includes total_changes and approval_rate', function () {",
               "    const json = pm.response.json();",
-              "    pm.expect(json.total_students).to.be.above(0);",
+              "    pm.expect(json.total_changes).to.be.above(0);",
+              "    pm.expect(json).to.have.property('approval_rate');",
               "});"
             ]
           }
@@ -192,11 +195,11 @@
       "request": {
         "method": "GET",
         "header": [],
-        "url": "{{baseUrl}}/api/dashboard?date=2026-12-13"
+        "url": "{{baseUrl}}/api/dashboard"
       }
     },
     {
-      "name": "7. DELETE Test Student",
+      "name": "7. DELETE Test Change Request",
       "event": [
         {
           "listen": "test",
@@ -213,7 +216,7 @@
       "request": {
         "method": "DELETE",
         "header": [],
-        "url": "{{baseUrl}}/api/students/{{createdStudentId}}"
+        "url": "{{baseUrl}}/api/changes/{{createdChangeId}}"
       }
     }
   ]
