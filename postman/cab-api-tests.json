@@ -38,7 +38,35 @@
       }
     },
     {
-      "name": "2. Employee Login (rahul)",
+      "name": "2. Register New Employee & Login (rahul)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Registration returns 201 with JWT', function () {",
+              "    pm.response.to.have.status(201);",
+              "    const json = pm.response.json();",
+              "    pm.expect(json.user.role).to.eql('employee');",
+              "    pm.expect(json.token.split('.').length).to.eql(3);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"emp_{{$timestamp}}\",\n  \"name\": \"CI Test Employee\",\n  \"role\": \"employee\",\n  \"password\": \"emp123\"\n}"
+        },
+        "url": "{{baseUrl}}/api/auth/register"
+      }
+    },
+    {
+      "name": "3. Employee Login (rahul)",
       "event": [
         {
           "listen": "test",

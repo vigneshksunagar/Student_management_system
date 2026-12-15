@@ -50,6 +50,14 @@ export const api = {
     saveSession(res.token, res.user);
     return res;
   },
+  register: async (payload) => {
+    const res = await request("/auth/register", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    });
+    saveSession(res.token, res.user);
+    return res;
+  },
   getMe: () => request("/auth/me"),
   getChanges: (params = {}) => {
     const query = new URLSearchParams(

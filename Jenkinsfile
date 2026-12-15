@@ -32,7 +32,7 @@ pipeline {
         FRONTEND_IMAGE       = "${params.DOCKERHUB_USER}/cab-governance-frontend"
         IMAGE_TAG            = "${env.BUILD_NUMBER}"
         TEST_API_PORT        = "5055"
-        COMPOSE_PROJECT_NAME = "stu_mgt_devop"
+        COMPOSE_PROJECT_NAME = "cab_governance"
         WIN_EXTRA_PATH       = "C:\\Users\\HP\\AppData\\Local\\Programs\\Python\\Python313;C:\\Users\\HP\\AppData\\Local\\Programs\\Python\\Python313\\Scripts;C:\\Users\\HP\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin"
     }
 

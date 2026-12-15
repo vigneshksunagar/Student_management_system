@@ -55,6 +55,47 @@ def test_authentication_and_session(client):
     assert me_res.get_json()["user"]["role"] == "employee"
 
 
+def test_user_registration_and_validation(client):
+    assert (
+        client.post(
+            "/api/auth/register",
+            json={"username": "", "name": "Ajay", "role": "employee", "password": "pass"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/auth/register",
+            json={"username": "ajay", "name": "Ajay", "role": "employee", "password": "12"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/auth/register",
+            json={"username": "ajay", "name": "Ajay", "role": "admin", "password": "pass123"},
+        ).status_code
+        == 400
+    )
+
+    reg_res = client.post(
+        "/api/auth/register",
+        json={"username": "ajay", "name": "Ajay", "role": "employee", "password": "pass123"},
+    )
+    assert reg_res.status_code == 201
+    assert reg_res.get_json()["user"]["username"] == "ajay"
+    assert reg_res.get_json()["token"].count(".") == 2
+
+    # Duplicate username rejected with 409
+    assert (
+        client.post(
+            "/api/auth/register",
+            json={"username": "ajay", "name": "Ajay 2", "role": "employee", "password": "pass123"},
+        ).status_code
+        == 409
+    )
+
+
 def test_list_seeded_changes_and_filters(client):
     res = client.get("/api/changes")
     assert res.status_code == 200

@@ -10,13 +10,14 @@ import jwt
 from flask import Blueprint, Flask, jsonify, request
 from flask_cors import CORS
 from pymongo.errors import DuplicateKeyError
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from database import get_db, get_db_backend, get_next_sequence
 
 VALID_ENVIRONMENTS = {"Production", "Staging", "DR", "Development"}
 RISK_BASE_SCORES = {"Low": 20, "Medium": 50, "High": 80, "Emergency": 95}
 VALID_DECISIONS = {"Approved", "Changes Requested", "Rejected", "Released"}
+VALID_ROLES = {"employee", "cab"}
 CR_NOT_FOUND = "Change request {} not found."
 JWT_ALGORITHM = "HS256"
 TOKEN_TTL_HOURS = 24
@@ -169,6 +170,49 @@ def login() -> tuple[Any, int]:
             }
         ),
         200,
+    )
+
+
+@api_bp.post("/auth/register")
+def register() -> tuple[Any, int]:
+    data = request.get_json(silent=True) or {}
+    username = str(data.get("username", "")).strip().lower()
+    name = str(data.get("name", "")).strip()
+    role = str(data.get("role", "employee")).strip().lower()
+    password = str(data.get("password", ""))
+
+    if not username or not name or not password:
+        return jsonify({"error": "Username, full name, and password are required."}), 400
+    if len(password) < 4:
+        return jsonify({"error": "Password must be at least 4 characters."}), 400
+    if role not in VALID_ROLES:
+        return jsonify({"error": "Role must be 'employee' or 'cab'."}), 400
+
+    db = get_db()
+    user_doc = {
+        "username": username,
+        "name": name,
+        "role": role,
+        "password_hash": generate_password_hash(password),
+    }
+    try:
+        db.users.insert_one(user_doc)
+    except DuplicateKeyError:
+        return jsonify({"error": f"Username '{username}' is already taken."}), 409
+
+    token = _issue_token(user_doc)
+    return (
+        jsonify(
+            {
+                "token": token,
+                "user": {
+                    "username": username,
+                    "name": name,
+                    "role": role,
+                },
+            }
+        ),
+        201,
     )
 
 

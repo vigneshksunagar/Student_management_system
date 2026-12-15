@@ -74,6 +74,19 @@ export default function App() {
     }
   };
 
+  const handleRegister = async (payload) => {
+    setLoginError(null);
+    try {
+      const res = await api.register(payload);
+      setSession({ token: res.token, user: res.user });
+      const target = res.user.role === "cab" ? "/cab" : "/employee";
+      navigate(target);
+      setBanner({ type: "success", text: `Account '${res.user.username}' created and signed in.` });
+    } catch (err) {
+      setLoginError(err.message);
+    }
+  };
+
   const handleLogout = () => {
     clearSession();
     setSession(null);
@@ -209,7 +222,13 @@ export default function App() {
           </div>
         )}
 
-        {!user && <LoginPage onLogin={handleLogin} errorMessage={loginError} />}
+        {!user && (
+          <LoginPage
+            onLogin={handleLogin}
+            onRegister={handleRegister}
+            errorMessage={loginError}
+          />
+        )}
 
         {user && route === "/employee" && (
           <EmployeePortal

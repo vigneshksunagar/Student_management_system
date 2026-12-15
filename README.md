@@ -4,9 +4,9 @@
 
 ## Two-Page Role-Based Architecture
 
-1. **Login Page (`/login`):** Role-based sign-in with signed Bearer tokens (`itsdangerous`) and hashed passwords (`werkzeug.security`).
-   - **Employee Demo Accounts:** `rahul` / `emp123`, `priya` / `emp123`
-   - **CAB Board Demo Accounts:** `cabchair` / `cab123`, `secops` / `cab123`
+1. **Login & Registration (`/login`):** Role-based JWT (`PyJWT`, `HS256`) sign-in and account registration (`POST /api/auth/register`).
+   - **Employee Demo Accounts:** `rahul` / `emp123`, `priya` / `emp123` (or register any new Employee via **Create Account**)
+   - **CAB Board Demo Accounts:** `cabchair` / `cab123`, `secops` / `cab123` (or register any new CAB Member via **Create Account**)
 2. **Page 1 — Employee Request Portal (`/employee`):**
    - Submit new Change Requests (`CR-2026-XXX`, service, release window picker, risk level, rollback plan).
    - Edit or withdraw Change Requests submitted by the signed-in employee.

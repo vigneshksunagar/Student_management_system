@@ -1,4 +1,4 @@
-name: stu_mgt_devop
+name: cab_governance
 
 services:
   mongodb:
